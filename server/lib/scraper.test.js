@@ -262,3 +262,19 @@ test("club reads the profile out of the page it fetches", async (t) => {
   t.ok(data.nextMatches.length > 0, "Vorschau still parses");
   t.end();
 });
+
+test("parseClubTeams keeps the captain", async (t) => {
+  const html = fs.readFileSync(
+    path.join(__dirname, "fixtures", "club-teams.html"),
+    "utf8",
+  );
+  const { teams } = await scraper.parseClubTeams(html);
+
+  // The captain is scraped and was never shown. This pins the column so a
+  // change upstream fails here rather than emptying the page quietly.
+  t.ok(teams.length > 0);
+  t.equal(teams[0].captain, "Muster, Anna");
+  t.ok(teams[0].name);
+  t.ok(teams[0].league);
+  t.end();
+});
