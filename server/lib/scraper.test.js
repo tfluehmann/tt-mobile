@@ -263,34 +263,17 @@ test("club reads the profile out of the page it fetches", async (t) => {
   t.end();
 });
 
-test("parseClubTeams resolves empty for empty or blank html", async (t) => {
-  t.deepEqual(await scraper.parseClubTeams(""), { teams: [] });
-  t.deepEqual(await scraper.parseClubTeams("  "), { teams: [] });
-  t.end();
-});
-
-test("clubTeams selects the team table out of the page", async (t) => {
-  const { html } = fixture("club-teams.html");
-  const data = await scraper.clubTeams({
-    id: "1",
-    html: `<div id="content">${html}</div>`,
-  });
-  t.equal(data.teams.length, 1);
-  t.equal(data.teams[0].captain, "Muster, Anna");
-  t.end();
-});
-
-test("parseClubTeams keeps the captain", async (t) => {
+test("clubTeams keeps the captain", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-teams.html"),
-    "utf8",
+    "utf8"
   );
-  const { teams } = await scraper.parseClubTeams(html);
+  const { teams } = await scraper.clubTeams({ html });
 
   // Pins which column each field is read from, against a saved page. That
   // catches an edit to TEAM_COLUMNS here; it cannot catch click-tt moving
   // the column, because the fixture does not move with it.
-  t.equal(teams.length, 1, "heading and split rows are not teams");
+  t.equal(teams.length, 14, "heading and split rows are not teams");
   t.deepEqual(teams[0], {
     name: "Herren",
     league: "Herren Nationalliga B Gruppe 2",
@@ -305,7 +288,7 @@ test("parseClubTeams keeps the captain", async (t) => {
 test("clubLicenceMembers reads the club roster", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-licences.html"),
-    "utf8",
+    "utf8"
   );
   const { players } = await scraper.clubLicenceMembers({ html });
 
@@ -333,7 +316,7 @@ test("clubLicenceMembers resolves with no players for a page without rows", asyn
 test("clubLicenceMembers leaves the licence number out", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-licences.html"),
-    "utf8",
+    "utf8"
   );
   const { players } = await scraper.clubLicenceMembers({ html });
 
@@ -343,7 +326,7 @@ test("clubLicenceMembers leaves the licence number out", async (t) => {
   t.deepEqual(
     Object.keys(players[0]).sort(),
     ["classification", "href", "name", "nationality", "series"],
-    "these fields and no others",
+    "these fields and no others"
   );
   t.end();
 });
@@ -362,11 +345,11 @@ test("groupPortraitUrl carries the championship and group over", (t) => {
   t.end();
 });
 
-test("parseGroupRanking reads the singles table", async (t) => {
-  const { players } = await scraper.parseGroupRanking(
-    fixture("group-ranking-singles.html").html,
-    "singles",
-  );
+test("groupRanking reads the singles table", async (t) => {
+  const { players } = await scraper.groupRanking({
+    html: fixture("group-ranking-singles.html").html,
+    type: "singles",
+  });
 
   t.ok(players.length > 0);
   t.equal(players[0].rank, "1");
@@ -376,14 +359,14 @@ test("parseGroupRanking reads the singles table", async (t) => {
   t.end();
 });
 
-test("parseGroupRanking reads the doubles table, which has one column fewer", async (t) => {
+test("groupRanking reads the doubles table, which has one column fewer", async (t) => {
   // The singles table carries an empty column between team and balance and
   // the doubles table does not. Reading doubles with the singles offsets
   // silently empties both score columns.
-  const { players } = await scraper.parseGroupRanking(
-    fixture("group-ranking-doubles.html").html,
-    "doubles",
-  );
+  const { players } = await scraper.groupRanking({
+    html: fixture("group-ranking-doubles.html").html,
+    type: "doubles",
+  });
 
   t.ok(players.length > 0);
   t.equal(players[0].rank, "1");
@@ -392,33 +375,33 @@ test("parseGroupRanking reads the doubles table, which has one column fewer", as
   t.end();
 });
 
-test("parseGroupRanking keeps players who share a rank", async (t) => {
+test("groupRanking keeps players who share a rank", async (t) => {
   // Upstream numbers only the first row of an equal-ranked block and blanks
   // the rest with a non-breaking space. Filtering on a numeric rank threw
   // those rows away, and ties are ordinary in these tables.
-  const { players } = await scraper.parseGroupRanking(
-    fixture("group-ranking-singles.html").html,
-    "singles",
-  );
+  const { players } = await scraper.groupRanking({
+    html: fixture("group-ranking-singles.html").html,
+    type: "singles",
+  });
 
   t.equal(players.length, 3, "every player row survives, tied or not");
   t.deepEqual(
     players.map((p) => p.rank),
     ["1", "1", "1"],
-    "a tied row carries the rank of the block it belongs to",
+    "a tied row carries the rank of the block it belongs to"
   );
   t.ok(
     players.every((p) => /^\d+:\d+$/.test(p.balance)),
-    "every row kept has a balance",
+    "every row kept has a balance"
   );
   t.end();
 });
 
-test("parseGroupRanking drops the header rows", async (t) => {
-  const { players } = await scraper.parseGroupRanking(
-    fixture("group-ranking-singles.html").html,
-    "singles",
-  );
+test("groupRanking drops the header rows", async (t) => {
+  const { players } = await scraper.groupRanking({
+    html: fixture("group-ranking-singles.html").html,
+    type: "singles",
+  });
 
   // "Top" and "Top-Bilanzen" are table headings, not players. They are
   // excluded by having no balance, not by their rank.

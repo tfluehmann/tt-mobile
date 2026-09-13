@@ -394,26 +394,12 @@ const TEAM_COLUMNS = {
   points: "td:nth-child(5)",
 };
 
-// Reads the team rows out of club-teams HTML. Resolves with { teams: [] } when
-// the HTML is empty or no row matches.
-const parseClubTeams = (html) =>
-  new Promise((res) => {
-    if (!html || !html.trim()) {
-      res({ teams: [] });
-      return;
-    }
-    const teams = [];
-    osmosis
-      .parse(html)
-      .find(TEAM_ROWS)
-      .set(TEAM_COLUMNS)
-      .error(error("parse error in parseClubTeams"))
-      .data((row) => teams.push(simplifyLinks(row)))
-      .done(() => res({ teams }));
-  });
-
-// Header rows have no link in the name column, so they are skipped. If this
-// matches nothing the player list is empty and no error is raised.
+// The licence number is in this table upstream and is deliberately not
+// listed here: it identifies a person and adds nothing to browsing a roster.
+// The row set and the columns are both used for the live request and for
+// saved pages. The columns break loudly when upstream moves them — a wrong value
+// fails a test. The row selector breaks silently: it simply matches nothing,
+// so it is the half that has to be shared, not the half that looks fragile.
 const LICENCE_ROWS = "#content table.result-set tr:has(td:nth-child(2) a)";
 
 // The licence number (third column) is left out: it identifies a person and
@@ -492,7 +478,7 @@ const groupPortraitUrl = (url, ratingType, displayTyp) => {
   });
   return resolve(
     host,
-    `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPortrait?${params}`,
+    `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPortrait?${params}`
   );
 };
 
@@ -532,37 +518,33 @@ const collectPlayers = (chain) =>
 
 // Split from the request so the offsets above can be tested against saved
 // pages rather than whatever click-tt is serving today.
-const parseGroupRanking = async (html, type) => ({
-  players: await collectPlayers(
-    osmosis
-      .parse(html)
-      .find(RANKING_ROWS)
-      .set(rankingColumns(RANKING_TYPES[type]))
-      .error(error("parse error in parseGroupRanking")),
-  ),
-});
-
-function groupRanking({ url, type = "singles", displayTyp = "gesamt" }) {
+function groupRanking({ url, html, type = "singles", displayTyp = "gesamt" }) {
   const ranking = RANKING_TYPES[type];
   if (!ranking) {
     return Promise.reject(
       new Error(
-        `unknown ranking type "${type}", expected one of ${Object.keys(RANKING_TYPES)}`,
-      ),
+        `unknown ranking type "${type}", expected one of ${Object.keys(
+          RANKING_TYPES
+        )}`
+      )
     );
   }
   if (!ROUNDS.includes(displayTyp)) {
     return Promise.reject(
-      new Error(`unknown round "${displayTyp}", expected one of ${ROUNDS}`),
+      new Error(`unknown round "${displayTyp}", expected one of ${ROUNDS}`)
     );
   }
 
   return collectPlayers(
-    osmosis
-      .get(groupPortraitUrl(url, ranking.ratingType, displayTyp))
+    sourceFor({
+      html,
+      url: html
+        ? undefined
+        : groupPortraitUrl(url, ranking.ratingType, displayTyp),
+    })
       .find(RANKING_ROWS)
       .set(rankingColumns(ranking))
-      .error(error("scraping error in /groupRanking, continuing anyway")),
+      .error(error("scraping error in /groupRanking, continuing anyway"))
   ).then((players) => ({ type, displayTyp, players }));
 }
 
@@ -572,15 +554,17 @@ function clubTeams({ id, html }) {
       html,
       url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
     })
+      .find("#content")
       .set({
         title: "#content-row1 h1",
-        teamsHtml: "#content:html",
+        teams: osmosis.find(TEAM_ROWS).set(TEAM_COLUMNS),
       })
       .error(error("scraping error in /clubTeams, continuing anyway"))
-      .data(async (data) => {
+      .data((data) => {
         const name = splitTitle(data.title)[0];
-        // Saved markup is not a live page, so it is not written to the database.
-        if (!html) {
+        // Caching the club's name is keyed on its id, so there is nothing to
+        // record when the page came from somewhere other than a club request.
+        if (id) {
           models.Club.forge({ id })
             .save({ name })
             .catch(() => {
@@ -588,8 +572,10 @@ function clubTeams({ id, html }) {
             });
         }
 
-        const { teams } = await parseClubTeams(data.teamsHtml);
-        res({ name, teams });
+        res({
+          name,
+          teams: toArray(data.teams).map(simplifyLinks),
+        });
       });
   });
 }
@@ -1108,8 +1094,6 @@ module.exports = {
   clubTeams,
   groupRanking,
   groupPortraitUrl,
-  parseGroupRanking,
-  parseClubTeams,
   clubLicenceMembers,
   game,
   player,

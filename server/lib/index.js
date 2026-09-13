@@ -109,7 +109,7 @@ app.get("/group-ranking", async ({ query }, res, next) => {
         url: join("/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/", query.url),
         type: query.type,
         displayTyp: query.displayTyp,
-      }),
+      })
     );
   } catch (e) {
     next(e);
