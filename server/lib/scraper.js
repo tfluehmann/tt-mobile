@@ -260,7 +260,7 @@ const textLines = (html) =>
 // link list, or the end of the column.
 const headingBlock = (html, heading) =>
   html.match(
-    new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i"),
+    new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i")
   )?.[1] ?? "";
 
 // Club address, venues and founding year from the page header.
@@ -272,6 +272,10 @@ const headingBlock = (html, heading) =>
 // The header is malformed markup — an unclosed <p> wraps the address block —
 // so it is taken as HTML and picked apart here rather than addressed with
 // selectors.
+// An href read out of markup still carries its entities. Preact escapes what
+// it renders, so an "&amp;" left in one reaches the browser as "&amp;amp;".
+const decodeHref = (href) => href?.replace(/&amp;/g, "&");
+
 const parseClubProfile = (html) => {
   // An element that exists but holds only whitespace is still a string, so
   // the emptiness has to be checked rather than the presence.
@@ -284,36 +288,39 @@ const parseClubProfile = (html) => {
   ].map(([, name, body]) => ({
     name: stripTags(name),
     address: textLines(body).filter((line) => line !== "Routenplaner"),
-    // The href is read out of the markup, so its entities are still
-    // encoded. Preact escapes what it renders, and an "&amp;" left in here
-    // reaches the browser as "&amp;amp;" and breaks the destination.
-    directions: body
-      .match(/href="(https:\/\/www\.google\.com\/maps[^"]*)"/)?.[1]
-      ?.replace(/&amp;/g, "&"),
+    directions: decodeHref(
+      body.match(/href="(https:\/\/www\.google\.com\/maps[^"]*)"/)?.[1]
+    ),
   }));
+
+  const address = textLines(contact).filter((line) => !line.startsWith("www."));
+  const website = decodeHref(contact.match(/href="(https?:\/\/[^"]*)"/)?.[1]);
+
+  // A club number alone is not a profile. Without an address, a venue or a
+  // website there is nothing for the page to show, and returning an object
+  // anyway renders a heading over an empty section — which is what happens
+  // when click-tt answers in a language these headings do not match.
+  if (!address.length && !venues.length && !website) return null;
 
   return {
     clubNumber: text.match(/VNr\.:\s*(\d+)/)?.[1],
     founded: text.match(/Gründungsjahr:\s*(\d{4})/)?.[1],
-    address: textLines(contact).filter((line) => !line.startsWith("www.")),
-    website: contact.match(/href="(https?:\/\/[^"]*)"/)?.[1],
+    address,
+    website,
     venues,
   };
 };
 
-function club(id) {
+function club({ id, html }) {
   return new Promise((res, rej) => {
-    osmosis
-      .get(
-        resolve(
-          host,
-          // Without preferredLanguage click-tt answers in English, so the
-          // headings this page is parsed by would read "Contact Address"
-          // and "Matchlocation 1" instead. The app is German; asking for
-          // German keeps the page and the parser in step.
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}&preferredLanguage=German`,
-        ),
-      )
+    sourceFor({
+      html,
+      // Without preferredLanguage click-tt answers in English, so the
+      // headings this page is parsed by would read "Contact Address" and
+      // "Matchlocation 1" instead. The app is German; asking for German
+      // keeps the page and the parser in step.
+      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}&preferredLanguage=German`,
+    })
       .find("#content")
       .set({
         // The club header is in row 2. Row 1 exists on this page but is

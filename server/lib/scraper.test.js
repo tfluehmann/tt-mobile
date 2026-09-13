@@ -196,19 +196,30 @@ test("parseClubProfile reads the club header", (t) => {
   t.end();
 });
 
-test("parseClubProfile leaves the obfuscated email alone", (t) => {
-  // Upstream hides the address behind a JavaScript call so that scrapers
-  // cannot collect it. Nothing returned here should contain any part of it.
-  const dumped = JSON.stringify(scraper.parseClubProfile(clubHeader()));
+test("parseClubProfile drops the script that hides the email", (t) => {
+  // Upstream builds the address in JavaScript so that scrapers cannot read
+  // it. The script body is dropped rather than evaluated. This does not
+  // claim no fragment of the address appears anywhere: the club's domain
+  // legitimately reaches the output through its website link.
+  const profile = scraper.parseClubProfile(clubHeader());
+  const dumped = JSON.stringify(profile);
 
-  t.notok(dumped.includes("encodeEmail"));
-  t.notok(dumped.includes("@"));
+  t.ok(profile, "a profile was parsed, so the checks below mean something");
+  t.notok(dumped.includes("encodeEmail"), "no call survives");
+  t.notok(dumped.includes("'info'"), "no argument of it survives");
   t.end();
 });
 
 test("parseClubProfile survives a header it cannot read", (t) => {
+  // Nothing to show means no profile, not an empty one: the club page
+  // renders a heading for any object it is given.
   t.equal(scraper.parseClubProfile(undefined), null);
-  t.deepEqual(scraper.parseClubProfile("<div></div>").venues, []);
+  t.equal(scraper.parseClubProfile("<div></div>"), null);
+  t.equal(
+    scraper.parseClubProfile("<h2>Contact Address</h2><p>x</p>"),
+    null,
+    "headings in another language leave nothing to render"
+  );
   t.end();
 });
 
@@ -217,5 +228,27 @@ test("parseClubProfile treats a whitespace-only element as absent", (t) => {
   // whitespace. A truthy check alone would let that render an empty heading.
   t.equal(scraper.parseClubProfile("\n\t    \n\t  "), null);
   t.equal(scraper.parseClubProfile("   "), null);
+  t.end();
+});
+
+test("club reads the profile out of the page it fetches", async (t) => {
+  // The profile parser had its own test long before anything checked which
+  // element feeds it, and it was fed the wrong one: #content-row1 is empty
+  // on this page. Driving the real function from a saved page covers the
+  // selector as well as the parsing.
+  const data = await scraper.club(fixture("club-info.html"));
+
+  t.ok(data.profile, "a profile was found, so the selector points somewhere");
+  t.deepEqual(data.profile.address, [
+    "TTC Basel",
+    "Schwarzwaldallee 107, 4058 Basel, Schweiz",
+  ]);
+  t.equal(data.profile.venues.length, 1);
+  t.equal(data.profile.venues[0].name, "Spiellokal 1");
+
+  // Asking click-tt for German changed the page these tables are read from,
+  // so they are checked alongside the thing that change was made for.
+  t.ok(data.lastMatches.length > 0, "Rückschau still parses");
+  t.ok(data.nextMatches.length > 0, "Vorschau still parses");
   t.end();
 });
