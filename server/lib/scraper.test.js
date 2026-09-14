@@ -137,8 +137,7 @@ test("typical league", async (t) => {
 test.skip("limited league", async (t) => {
   // Nati A Playoff 1/4 Final
   const response = await scraper.league({
-    url:
-      "http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=STT+16%2F17&group=201044",
+    url: "http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=STT+16%2F17&group=201044",
   });
   t.deepEqual(response.clubs, []);
   t.equal(typeof response.chunks[0].games[0].home, "string");
@@ -147,8 +146,26 @@ test.skip("limited league", async (t) => {
   t.end();
 });
 
-test("team", async t => {
+test("team", async (t) => {
   // Royal Bern 1. Herren
-  const response = await scraper.team(fixture("team-portrait.html"))
+  const response = await scraper.team(fixture("team-portrait.html"));
   t.equal(typeof response.breadcrumbs[1].name, "string");
-})
+});
+
+test("endpointQuery keeps a request from supplying its own markup", (t) => {
+  // Scrapers read saved markup when given html, which is how the tests drive
+  // them offline. A request that could set that field would have its own
+  // content parsed and returned as though it came from click-tt.
+  const query = scraper.endpointQuery({
+    url: "/groupPage?championship=X&group=1",
+    format: "ics",
+    html: "<h1>INJECTED</h1>",
+    displayTyp: "gesamt",
+  });
+
+  t.deepEqual(Object.keys(query).sort(), ["format", "url"]);
+  t.equal(query.html, undefined, "html never survives a request");
+  t.equal(query.url, "/groupPage?championship=X&group=1", "url is kept");
+  t.equal(query.format, "ics", "format is kept, the ics export needs it");
+  t.end();
+});
