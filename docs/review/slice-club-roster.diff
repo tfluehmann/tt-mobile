@@ -1,0 +1,275 @@
+diff --git a/client/src/lib/model.js b/client/src/lib/model.js
+index d279fad..2245857 100644
+--- a/client/src/lib/model.js
++++ b/client/src/lib/model.js
+@@ -50,6 +50,9 @@ export default function model() {
+       clubTeams(id) {
+         return fetch(`${API_ORIGIN}/club-teams/${id}`).then(asJson);
+       },
++      clubLicences(id) {
++        return fetch(`${API_ORIGIN}/club-licences/${id}`).then(asJson);
++      },
+     },
+   };
+ }
+diff --git a/client/src/routes/club/index.js b/client/src/routes/club/index.js
+index f101005..c01cbee 100644
+--- a/client/src/routes/club/index.js
++++ b/client/src/routes/club/index.js
+@@ -21,10 +21,11 @@ export default
+ @wire("model", {
+   club: ["api.club", "id"],
+   clubTeams: ["api.clubTeams", "id"],
++  licences: ["api.clubLicences", "id"],
+ })
+ class Club extends Component {
+-  render({ pending, rejected, back, club, clubTeams, id }) {
+-    if (pending && Object.keys(pending).length >= 2)
++  render({ pending, rejected, back, club, clubTeams, licences, id }) {
++    if (pending && Object.keys(pending).length >= 3)
+       return <LoadingPage back={back} />;
+     if (rejected && Object.keys(rejected).length > 0)
+       return <ErrorPage info={rejected} />;
+@@ -49,6 +50,11 @@ class Club extends Component {
+               <Embed param="club-id" url={id} />
+             </div>
+           )}
++          {pending && pending.licences ? (
++            <Loading />
++          ) : (
++            <Roster players={licences && licences.players} />
++          )}
+         </Container>
+         <Footer />
+       </div>
+@@ -56,6 +62,40 @@ class Club extends Component {
+   }
+ }
+ 
++const Roster = ({ players }) => {
++  if (!players || players.length === 0) return null;
++
++  return (
++    <div>
++      <h2>Lizenzierte Spieler</h2>
++      <Table>
++        <thead>
++          <tr>
++            <th class="center">Klass.</th>
++            <th>Name</th>
++            <th class="optional">Serie</th>
++            <th class="center optional-2">Nat.</th>
++            <th />
++          </tr>
++        </thead>
++        <tbody>
++          {players.map((player) => (
++            <LinkRow key={player.href} href={clientHref(player.href)}>
++              <td class="center">{player.classification}</td>
++              <td>{player.name}</td>
++              <td class="optional">{player.series}</td>
++              <td class="center optional-2">{player.nationality}</td>
++              <td class="thin">
++                <i class="icon-right-open" />
++              </td>
++            </LinkRow>
++          ))}
++        </tbody>
++      </Table>
++    </div>
++  );
++};
++
+ const Teams = ({ name, teams }) => (
+   <div>
+     <Helmet title={name} />
+diff --git a/server/lib/fixtures/club-licences.html b/server/lib/fixtures/club-licences.html
+new file mode 100644
+index 0000000..1a6cd24
+--- /dev/null
++++ b/server/lib/fixtures/club-licences.html
+@@ -0,0 +1,57 @@
++<div id="content"><table class="result-set"><tr>
++	  				<td>Klassierung</td>
++	  				<td>Name</td>
++	  				<td>Lizenz-Nr.</td>
++	  				<td>Serie</td>
++	  				<td>Nationalität</td>
++	  			</tr><tr>
++	  					<td>A19</td>
++	  					<td>
++	  						<a rel="nofollow" alt="Spielerportrait und head-to-head" title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;person=1000001&amp;club=33048">
++							Muster, Anna
++						</a>
++							</td>
++	  					<td>600001</td>
++	  					<td>Aktive</td>
++	  					<td>GER</td>
++	  				</tr><tr>
++	  					<td>A19</td>
++	  					<td>
++	  						<a rel="nofollow" alt="Spielerportrait und head-to-head" title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;person=1000001&amp;club=33048">
++							Beispiel, Beat
++						</a>
++							</td>
++	  					<td>600001</td>
++	  					<td>Aktive</td>
++	  					<td>SUI</td>
++	  				</tr><tr>
++	  					<td>A18</td>
++	  					<td>
++	  						<a rel="nofollow" alt="Spielerportrait und head-to-head" title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;person=1000001&amp;club=33048">
++							Probe, Chiara
++						</a>
++							</td>
++	  					<td>600001</td>
++	  					<td>Aktive</td>
++	  					<td>GER</td>
++	  				</tr><tr>
++	  					<td>A17</td>
++	  					<td>
++	  						<a rel="nofollow" alt="Spielerportrait und head-to-head" title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;person=1000001&amp;club=33048">
++							Test, Dario
++						</a>
++							</td>
++	  					<td>600001</td>
++	  					<td>U19</td>
++	  					<td>SUI</td>
++	  				</tr><tr>
++	  					<td>A17</td>
++	  					<td>
++	  						<a rel="nofollow" alt="Spielerportrait und head-to-head" title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;person=1000001&amp;club=33048">
++							Vorlage, Elin
++						</a>
++							</td>
++	  					<td>600001</td>
++	  					<td>Aktive</td>
++	  					<td>SUI</td>
++	  				</tr></table></div>
+\ No newline at end of file
+diff --git a/server/lib/index.js b/server/lib/index.js
+index 54a0cb9..0155155 100644
+--- a/server/lib/index.js
++++ b/server/lib/index.js
+@@ -94,6 +94,14 @@ app.get("/club-teams/:id", async ({ params }, res) => {
+   }
+ });
+ 
++app.get("/club-licences/:id", async ({ params }, res) => {
++  try {
++    res.json(await scraper.clubLicenceMembers(params.id));
++  } catch (e) {
++    console.error(e);
++  }
++});
++
+ app.get("/search/:term", async ({ params }, res) => {
+   try {
+     res.json({data: await scraper.search(params.term)});
+diff --git a/server/lib/scraper.js b/server/lib/scraper.js
+index ba4ca75..399061b 100644
+--- a/server/lib/scraper.js
++++ b/server/lib/scraper.js
+@@ -291,6 +291,48 @@ function club(id) {
+   });
+ }
+ 
++// The licence number is in this table upstream and is deliberately not
++// listed here: it identifies a person and adds nothing to browsing a roster.
++const LICENCE_COLUMNS = {
++  classification: "td:nth-child(1)",
++  name: "td:nth-child(2)",
++  href: "td:nth-child(2) a@href",
++  series: "td:nth-child(4)",
++  nationality: "td:nth-child(5)",
++};
++
++// Split from the request so the selectors above can be tested against a
++// saved page instead of whatever click-tt is serving today.
++const parseLicenceMembers = (html) =>
++  new Promise((res) => {
++    const players = [];
++    osmosis
++      .parse(html)
++      .find("table.result-set tr:has(td:nth-child(2) a)")
++      .set(LICENCE_COLUMNS)
++      .data((row) => players.push(simplifyLinks(row)))
++      .done(() => res({ players }));
++  });
++
++// The federation's roster of licensed players for one club.
++function clubLicenceMembers(id) {
++  return new Promise((res) => {
++    const players = [];
++    osmosis
++      .get(
++        resolve(
++          host,
++          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
++        ),
++      )
++      .find("#content table.result-set tr:has(td:nth-child(2) a)")
++      .set(LICENCE_COLUMNS)
++      .error(error("scraping error in /clubLicenceMembers, continuing anyway"))
++      .data((row) => players.push(simplifyLinks(row)))
++      .done(() => res({ players }));
++  });
++}
++
+ function clubTeams(id) {
+   return new Promise((res, rej) => {
+     osmosis
+@@ -845,6 +887,8 @@ module.exports = {
+   team,
+   club,
+   clubTeams,
++  clubLicenceMembers,
++  parseLicenceMembers,
+   game,
+   player,
+   elo,
+diff --git a/server/lib/scraper.test.js b/server/lib/scraper.test.js
+index 7f7c19a..666c3bc 100644
+--- a/server/lib/scraper.test.js
++++ b/server/lib/scraper.test.js
+@@ -1,5 +1,7 @@
+ const test = require("tape");
+ const moment = require("moment");
++const fs = require("fs");
++const path = require("path");
+ const scraper = require("./scraper");
+ 
+ // helpers
+@@ -159,3 +161,32 @@ test("team", async t => {
+   })
+   t.equal(typeof response.breadcrumbs[1].name, "string");
+ })
++
++test("parseLicenceMembers reads the club roster", async (t) => {
++  const html = fs.readFileSync(
++    path.join(__dirname, "fixtures", "club-licences.html"),
++    "utf8",
++  );
++  const { players } = await scraper.parseLicenceMembers(html);
++
++  t.equal(players.length, 5);
++  t.equal(players[0].classification, "A19");
++  t.equal(players[0].name, "Muster, Anna");
++  t.equal(players[0].series, "Aktive");
++  t.equal(players[0].nationality, "GER");
++  t.ok(players[0].href.startsWith("/playerPortrait"));
++  t.end();
++});
++
++test("parseLicenceMembers leaves the licence number out", async (t) => {
++  const html = fs.readFileSync(
++    path.join(__dirname, "fixtures", "club-licences.html"),
++    "utf8",
++  );
++  const { players } = await scraper.parseLicenceMembers(html);
++
++  // The number identifies a person and adds nothing to browsing a roster,
++  // so it is deliberately not carried over from the page.
++  t.notok(JSON.stringify(players).includes("600001"));
++  t.end();
++});

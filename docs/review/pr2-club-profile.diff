@@ -1,0 +1,335 @@
+diff --git a/client/src/routes/club/index.js b/client/src/routes/club/index.js
+index f101005..3a0b0ae 100644
+--- a/client/src/routes/club/index.js
++++ b/client/src/routes/club/index.js
+@@ -42,6 +42,7 @@ class Club extends Component {
+             <Loading />
+           ) : (
+             <div>
++              <ClubProfile profile={club && club.profile} />
+               <h2>Spielplan (Rückschau)</h2>
+               <Schedule chunks={club && club.lastMatches} />
+               <h2>Spielplan (Vorschau)</h2>
+@@ -56,6 +57,45 @@ class Club extends Component {
+   }
+ }
+ 
++const ClubProfile = ({ profile }) => {
++  if (!profile) return null;
++  const { address, website, founded, venues } = profile;
++
++  return (
++    <div class="mb-5">
++      <h2>Verein</h2>
++      {address.map((line) => (
++        <div key={line}>{line}</div>
++      ))}
++      {website ? (
++        <div>
++          <a href={website} target="_blank" rel="noopener noreferrer">
++            {website.replace(/^https?:\/\//, "")}
++          </a>
++        </div>
++      ) : null}
++      {founded ? <div class="has-text-grey">Gegründet {founded}</div> : null}
++      {venues.map((venue) => (
++        <div key={venue.name} class="mt-3">
++          <strong>{venue.name}</strong>
++          {venue.address.map((line) => (
++            <div key={line}>{line}</div>
++          ))}
++          {venue.directions ? (
++            <a
++              href={venue.directions}
++              target="_blank"
++              rel="noopener noreferrer"
++            >
++              Routenplaner
++            </a>
++          ) : null}
++        </div>
++      ))}
++    </div>
++  );
++};
++
+ const Teams = ({ name, teams }) => (
+   <div>
+     <Helmet title={name} />
+diff --git a/server/lib/fixtures/club-header.html b/server/lib/fixtures/club-header.html
+new file mode 100644
+index 0000000..9146ec1
+--- /dev/null
++++ b/server/lib/fixtures/club-header.html
+@@ -0,0 +1,110 @@
++
++        <table cellspacing="0" width="100%" cellpadding="0" border="0">
++          <tr>
++            <td style="align-content: start;">
++              <h1>
++                Swiss Table Tennis
++                <br>
++                Basel
++              </h1>
++              <p>
++                VNr.: 60097, Gründungsjahr: 1931
++                <br>
++                
++                
++                
++                  
++                  
++  
++  
++		</p><h2>Kontaktadresse</h2>
++	  <p>TTC Basel<br>
++Schwarzwaldallee 107, 4058 Basel, Schweiz<br>
++<script type="text/JavaScript" language="JavaScript">
++encodeEmail('ch', 'info', 'ttcbasel', '')</script><br>
++<a href="http://www.ttcbasel.ch" target="_blank">www.ttcbasel.ch</a><br>
++</p>  
++  
++
++
++
++                
++              
++              <ul>
++                
++	                <li>
++	                  
++	                  
++	                  	<a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=33048">Mannschaften und Ligeneinteilung</a>
++	                  
++	                </li>
++	                <li>
++	                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubMeetings?club=33048">Spielbetrieb und Ergebnisse</a>
++	                </li>
++	                
++	                  
++	                    <li>
++	                    	
++	                    	
++	                    		<a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubPools?club=33048">
++	                        		Stammspielermeldungen und Bilanzen</a>
++	                    	
++	                    </li>
++	                  
++	                  
++	                
++                
++                
++                  
++                    <li>
++                      <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=33048">Lizenzierte Spieler des Vereins</a>
++                    </li>
++                    <li>
++                      <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubFreeTimePassLicenceMembersPage?club=33048">Freizeitpässe des Vereins</a>
++                    </li>
++                  
++                
++                
++                  <li>
++                    <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubMemberRoles?club=33048">Vereinsfunktionäre</a>
++                  </li>
++                
++                
++              	
++              </ul>
++            </td>
++            <td style="align-content: start;" width="35%">
++                
++                  <p style="text-align:right;"><img height="100" alt="Basel" src="/cgi-bin/WebObjects/nuLigaTTCH.woa/wr?wodata=-2482044292681616001"></p>
++                
++                
++                  <p>
++                    
++                      
++  
++  
++		</p><h2>Spiellokal 1</h2>
++	  <p>Vogelsangschulhaus<br>
++Schwarzwaldallee 107, 4058 Basel, Schweiz<br>
++<a href="https://www.google.com/maps/dir/?api=1&amp;destination=Schwarzwaldallee+107,4058+Basel,SUI" target="_blank">Routenplaner</a><br>
++</p>  
++  
++
++
++
++                      
++                    
++                  
++                  <p>
++                    
++                  </p>
++                  <p>
++                    
++                  </p>
++                  
++                
++            </td>
++          </tr>
++        </table>
++        
++          <h2>Spielbetrieb - 
+\ No newline at end of file
+diff --git a/server/lib/scraper.js b/server/lib/scraper.js
+index 6d7ecb3..094c125 100644
+--- a/server/lib/scraper.js
++++ b/server/lib/scraper.js
+@@ -243,17 +243,83 @@ function league(query) {
+   });
+ }
+ 
++const stripTags = (html) =>
++  html
++    .replace(/<script[\s\S]*?<\/script>/gi, "")
++    .replace(/<[^>]*>/g, "")
++    .replace(/&nbsp;/g, " ")
++    .replace(/\s+/g, " ")
++    .trim();
++
++const textLines = (html) =>
++  html
++    .split(/<br\s*\/?>/i)
++    .map(stripTags)
++    .filter(Boolean);
++
++// The block between one <h2> and whatever ends it: the next heading, the
++// link list, or the end of the column.
++const headingBlock = (html, heading) =>
++  html.match(
++    new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i"),
++  )?.[1] ?? "";
++
++// Club address, venues and founding year from the page header.
++//
++// The email is left out on purpose: upstream hides it behind a JavaScript
++// call so that scrapers cannot collect it, and dropping the <script> here
++// respects that rather than undoing it.
++//
++// The header is malformed markup — an unclosed <p> wraps the address block —
++// so it is taken as HTML and picked apart here rather than addressed with
++// selectors.
++const parseClubProfile = (html) => {
++  // An element that exists but holds only whitespace is still a string, so
++  // the emptiness has to be checked rather than the presence.
++  if (!html || !html.trim()) return null;
++
++  const text = stripTags(html);
++  const contact = headingBlock(html, "Kontaktadresse");
++  const venues = [
++    ...html.matchAll(/<h2>\s*(Spiellokal[^<]*)<\/h2>([\s\S]*?)(?=<h2|<ul|$)/gi),
++  ].map(([, name, body]) => ({
++    name: stripTags(name),
++    address: textLines(body).filter((line) => line !== "Routenplaner"),
++    // The href is read out of the markup, so its entities are still
++    // encoded. Preact escapes what it renders, and an "&amp;" left in here
++    // reaches the browser as "&amp;amp;" and breaks the destination.
++    directions: body
++      .match(/href="(https:\/\/www\.google\.com\/maps[^"]*)"/)?.[1]
++      ?.replace(/&amp;/g, "&"),
++  }));
++
++  return {
++    clubNumber: text.match(/VNr\.:\s*(\d+)/)?.[1],
++    founded: text.match(/Gründungsjahr:\s*(\d{4})/)?.[1],
++    address: textLines(contact).filter((line) => !line.startsWith("www.")),
++    website: contact.match(/href="(https?:\/\/[^"]*)"/)?.[1],
++    venues,
++  };
++};
++
+ function club(id) {
+   return new Promise((res, rej) => {
+     osmosis
+       .get(
+         resolve(
+           host,
+-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}`,
++          // Without preferredLanguage click-tt answers in English, so the
++          // headings this page is parsed by would read "Contact Address"
++          // and "Matchlocation 1" instead. The app is German; asking for
++          // German keeps the page and the parser in step.
++          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}&preferredLanguage=German`,
+         ),
+       )
+       .find("#content")
+       .set({
++        // The club header is in row 2. Row 1 exists on this page but is
++        // empty, and reads as ten characters of whitespace.
++        profileHtml: "#content-row2:html",
+         lastMatches: osmosis
+           .find(
+             "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Rückschau')]) > 0]//tr",
+@@ -282,6 +348,7 @@ function club(id) {
+       .error(error("scraping error in /club, continuing anyway"))
+       .data((data) => {
+         res({
++          profile: parseClubProfile(data.profileHtml),
+           lastMatches: asChunks(
+             toArray(data.lastMatches)
+               .filter((m) => m.time)
+@@ -844,6 +911,7 @@ function regionSchedule({ championship, date }) {
+ 
+ module.exports = {
+   arrayify,
++  parseClubProfile,
+   assocHistory,
+   assoc,
+   league,
+diff --git a/server/lib/scraper.test.js b/server/lib/scraper.test.js
+index 02c019e..5617491 100644
+--- a/server/lib/scraper.test.js
++++ b/server/lib/scraper.test.js
+@@ -152,3 +152,50 @@ test("team", async t => {
+   const response = await scraper.team(fixture("team-portrait.html"))
+   t.equal(typeof response.breadcrumbs[1].name, "string");
+ })
++
++const clubHeader = () =>
++  fs.readFileSync(path.join(__dirname, "fixtures", "club-header.html"), "utf8");
++
++test("parseClubProfile reads the club header", (t) => {
++  const profile = scraper.parseClubProfile(clubHeader());
++
++  t.equal(profile.clubNumber, "60097");
++  t.equal(profile.founded, "1931");
++  t.deepEqual(profile.address, [
++    "TTC Basel",
++    "Schwarzwaldallee 107, 4058 Basel, Schweiz",
++  ]);
++  t.equal(profile.website, "http://www.ttcbasel.ch");
++  t.equal(profile.venues.length, 1);
++  t.equal(profile.venues[0].name, "Spiellokal 1");
++  t.ok(profile.venues[0].directions.startsWith("https://www.google.com/maps"));
++  // Entities must be decoded here: Preact escapes what it renders, so an
++  // "&amp;" surviving this far reaches the browser as "&amp;amp;".
++  t.notok(profile.venues[0].directions.includes("&amp;"));
++  t.ok(profile.venues[0].directions.includes("&destination="));
++  t.end();
++});
++
++test("parseClubProfile leaves the obfuscated email alone", (t) => {
++  // Upstream hides the address behind a JavaScript call so that scrapers
++  // cannot collect it. Nothing returned here should contain any part of it.
++  const dumped = JSON.stringify(scraper.parseClubProfile(clubHeader()));
++
++  t.notok(dumped.includes("encodeEmail"));
++  t.notok(dumped.includes("@"));
++  t.end();
++});
++
++test("parseClubProfile survives a header it cannot read", (t) => {
++  t.equal(scraper.parseClubProfile(undefined), null);
++  t.deepEqual(scraper.parseClubProfile("<div></div>").venues, []);
++  t.end();
++});
++
++test("parseClubProfile treats a whitespace-only element as absent", (t) => {
++  // #content-row1 exists on the club page and holds ten characters of
++  // whitespace. A truthy check alone would let that render an empty heading.
++  t.equal(scraper.parseClubProfile("\n\t    \n\t  "), null);
++  t.equal(scraper.parseClubProfile("   "), null);
++  t.end();
++});

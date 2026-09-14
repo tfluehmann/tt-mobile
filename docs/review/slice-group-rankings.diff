@@ -1,0 +1,496 @@
+diff --git a/client/src/routes/league/index.js b/client/src/routes/league/index.js
+index c1d1805..e32fea3 100644
+--- a/client/src/routes/league/index.js
++++ b/client/src/routes/league/index.js
+@@ -35,12 +35,16 @@ class League extends Component {
+ 
+     tab = clubs.length === 0 ? "schedule" : tab || "table";
+ 
+-    const content =
+-      tab === "table" ? (
+-        <LeagueTable {...{ clubs, href }} />
+-      ) : (
+-        <Schedule {...{ chunks }} />
++    let content;
++    if (tab === "ranking" || tab === "doubles") {
++      content = (
++        <Ranking href={href} type={tab === "doubles" ? "doubles" : "singles"} />
+       );
++    } else if (tab === "table") {
++      content = <LeagueTable {...{ clubs, href }} />;
++    } else {
++      content = <Schedule {...{ chunks }} />;
++    }
+     return (
+       <div class={style.profile}>
+         <Helmet title={league} />
+@@ -50,6 +54,8 @@ class League extends Component {
+             <Tabs active={tab} onChange={this.handleChange}>
+               <Tab name="table">Tabelle</Tab>
+               <Tab name="schedule">Spielplan</Tab>
++              <Tab name="ranking">Rangliste</Tab>
++              <Tab name="doubles">Doppel</Tab>
+             </Tabs>
+           ) : (
+             <span />
+@@ -66,6 +72,118 @@ class League extends Component {
+   }
+ }
+ 
++// Upstream publishes every ranking for the first half of the season, the
++// second half, or both combined. The same three rounds apply to the tables
++// and schedules, so this control is written to be reused there.
++const ROUNDS = [
++  { key: "gesamt", label: "Gesamt" },
++  { key: "vorrunde", label: "Vorrunde" },
++  { key: "rueckrunde", label: "Rückrunde" },
++];
++
++class Ranking extends Component {
++  state = { round: "gesamt", players: [], pending: true, failed: false };
++
++  load(round) {
++    const { href, type } = this.props;
++    const params = new URLSearchParams({ url: href, type, displayTyp: round });
++
++    this.setState({ pending: true, failed: false });
++    fetch(`${API_ORIGIN}/group-ranking?${params}`)
++      .then((response) => {
++        if (!response.ok) throw new Error(response.statusText);
++        return response.json();
++      })
++      .then(({ players }) => this.setState({ players, pending: false }))
++      .catch(() => this.setState({ pending: false, failed: true }));
++  }
++
++  setRound = (round) => {
++    this.setState({ round });
++    this.load(round);
++  };
++
++  componentDidMount() {
++    this.load(this.state.round);
++  }
++
++  componentDidUpdate(previous) {
++    if (previous.type !== this.props.type) {
++      this.load(this.state.round);
++    }
++  }
++
++  render({ type }, { round, players, pending, failed }) {
++    return (
++      <>
++        <div class="buttons has-addons mb-4">
++          {ROUNDS.map(({ key, label }) => (
++            <button
++              key={key}
++              class={`button is-small ${
++                round === key ? "is-link is-selected" : ""
++              }`}
++              onClick={() => this.setRound(key)}
++            >
++              {label}
++            </button>
++          ))}
++        </div>
++        {failed ? (
++          <p>Diese Rangliste konnte nicht geladen werden.</p>
++        ) : pending ? (
++          <p>Rangliste wird geladen …</p>
++        ) : players.length === 0 ? (
++          <p>Für diese Runde gibt es noch keine Rangliste.</p>
++        ) : (
++          <Table>
++            <thead>
++              <tr>
++                <th class="center">Rang</th>
++                <th>{type === "doubles" ? "Doppel" : "Name"}</th>
++                <th class="optional">Mannschaft</th>
++                <th class="center">Bilanz</th>
++                <th class="center optional-2">+/-</th>
++              </tr>
++            </thead>
++            <tbody>
++              {players.map((player, index) => (
++                <RankingRow key={`${player.rank}-${index}`} player={player} />
++              ))}
++            </tbody>
++          </Table>
++        )}
++      </>
++    );
++  }
++}
++
++function RankingRow({ player }) {
++  const cells = [
++    <td key="rank" class="center">
++      {player.rank}
++    </td>,
++    <td key="name">{player.name}</td>,
++    <td key="team" class="optional">
++      {player.team}
++    </td>,
++    <td key="balance" class="result center">
++      {player.balance}
++    </td>,
++    <td key="diff" class="center optional-2">
++      {player.diff}
++    </td>,
++  ];
++
++  // A doubles row names a pairing rather than one player, so it carries no
++  // link to a portrait.
++  return player.href ? (
++    <LinkRow href={clientHref(player.href)}>{cells}</LinkRow>
++  ) : (
++    <tr>{cells}</tr>
++  );
++}
++
+ function clubName(teamName) {
+   const parts = teamName.split(" ");
+   if (/[IVX]+$/.test(parts[parts.length - 1])) {
+diff --git a/server/lib/fixtures/group-ranking-doubles.html b/server/lib/fixtures/group-ranking-doubles.html
+new file mode 100644
+index 0000000..8784a47
+--- /dev/null
++++ b/server/lib/fixtures/group-ranking-doubles.html
+@@ -0,0 +1,29 @@
++<div id="content"><table class="result-set"><tr>
++          <td colspan="5">
++            <h2>Top-Bilanzen</h2>
++          </td>
++        </tr><tr>
++          <th class="center">Top</th>
++          <th>Name, Vorname</th>
++          <th>Mannschaft</th>
++          <th class="center">gesamt</th>
++          <th class="right">+/-</th>
++        </tr><tr>
++            <td class="center">1</td>
++            <td>Muster, Anna / Beispiel, Beat</td>
++            <td>Döttingen</td>
++            <td class="center">2:0</td>
++            <td class="right">+2</td>
++          </tr><tr>
++            <td class="center">2</td>
++            <td>Probe, Chiara / Test, Dario</td>
++            <td>Basel II</td>
++            <td class="center">1:0</td>
++            <td class="right">+1</td>
++          </tr><tr>
++            <td class="center">&nbsp;</td>
++            <td>Muster, Anna / Beispiel, Beat</td>
++            <td>Oberwil</td>
++            <td class="center">1:0</td>
++            <td class="right">+1</td>
++          </tr></table></div>
+\ No newline at end of file
+diff --git a/server/lib/fixtures/group-ranking-singles.html b/server/lib/fixtures/group-ranking-singles.html
+new file mode 100644
+index 0000000..16ab2e3
+--- /dev/null
++++ b/server/lib/fixtures/group-ranking-singles.html
+@@ -0,0 +1,90 @@
++<div id="content"><table class="result-set"><tr>
++          <td colspan="3">
++            <h2>Top-Bilanzen</h2>
++          </td>
++          
++            <td>&nbsp;</td>
++          
++          <td>&nbsp;</td>
++          
++            <td>&nbsp;</td>
++          
++          
++        </tr><tr>
++          <th class="center">Top</th>
++          
++          <th>Name, Vorname</th>
++          
++          <th>Mannschaft</th>
++          
++            <th class="center"> </th>
++          
++          <th class="center">gesamt</th>
++          
++            <th class="right">+/-</th>
++          
++          
++        </tr><tr>
++            <td class="center">1</td>
++            
++            <td>
++              
++		
++		
++			<a title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;season=2026%2F27&amp;person=1000001&amp;club=33048">Muster, Anna</a>
++		
++	
++            </td>
++            
++            <td>Basel II</td>
++            
++              <td class="center">&nbsp;</td>
++            
++            <td class="center">5:1</td>
++            
++              <td class="right">+4</td>
++            
++            
++          </tr><tr>
++            <td class="center">&nbsp;</td>
++            
++            <td>
++              
++		
++		
++			<a title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;season=2026%2F27&amp;person=1000001&amp;club=33039">Beispiel, Beat</a>
++		
++	
++            </td>
++            
++            <td>Baden-Wettingen</td>
++            
++              <td class="center">&nbsp;</td>
++            
++            <td class="center">5:1</td>
++            
++              <td class="right">+4</td>
++            
++            
++          </tr><tr>
++            <td class="center">&nbsp;</td>
++            
++            <td>
++              
++		
++		
++			<a title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;season=2026%2F27&amp;person=1000001&amp;club=33039">Probe, Chiara</a>
++		
++	
++            </td>
++            
++            <td>Baden-Wettingen</td>
++            
++              <td class="center">&nbsp;</td>
++            
++            <td class="center">5:1</td>
++            
++              <td class="right">+4</td>
++            
++            
++          </tr></table></div>
+\ No newline at end of file
+diff --git a/server/lib/index.js b/server/lib/index.js
+index 54a0cb9..ba9b43e 100644
+--- a/server/lib/index.js
++++ b/server/lib/index.js
+@@ -94,6 +94,20 @@ app.get("/club-teams/:id", async ({ params }, res) => {
+   }
+ });
+ 
++app.get("/group-ranking", async ({ query }, res, next) => {
++  try {
++    res.json(
++      await scraper.groupRanking({
++        url: join("/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/", query.url),
++        type: query.type,
++        displayTyp: query.displayTyp,
++      }),
++    );
++  } catch (e) {
++    next(e);
++  }
++});
++
+ app.get("/search/:term", async ({ params }, res) => {
+   try {
+     res.json({data: await scraper.search(params.term)});
+diff --git a/server/lib/scraper.js b/server/lib/scraper.js
+index ba4ca75..377ee09 100644
+--- a/server/lib/scraper.js
++++ b/server/lib/scraper.js
+@@ -291,6 +291,94 @@ function club(id) {
+   });
+ }
+ 
++// Upstream publishes each ranking for the first half of the season, the
++// second half, or both combined.
++const ROUNDS = ["vorrunde", "rueckrunde", "gesamt"];
++
++// The two ranking tables are not the same shape: the singles table carries
++// an empty column between the team and the balance, the doubles table does
++// not. Reading one with the other's offsets empties both score columns
++// without failing, so the offsets live with the type.
++const RANKING_TYPES = {
++  singles: { ratingType: "topRatingTotal", balance: 5, diff: 6 },
++  doubles: { ratingType: "topRatingsDouble", balance: 4, diff: 5 },
++};
++
++const rankingColumns = ({ balance, diff }) => ({
++  rank: "td:nth-child(1)",
++  name: "td:nth-child(2)",
++  href: "td:nth-child(2) a@href",
++  team: "td:nth-child(3)",
++  balance: `td:nth-child(${balance})`,
++  diff: `td:nth-child(${diff})`,
++});
++
++// A ranking lives on a different endpoint than the group page but is
++// addressed by the same championship and group, so those are lifted off
++// whatever league URL the client already holds.
++const groupPortraitUrl = (url, ratingType, displayTyp) => {
++  const { query } = parse(url, true);
++  const params = new URLSearchParams({
++    site: "GroupPortraitPage",
++    displayTyp,
++    type: ratingType,
++    championship: query.championship ?? "",
++    group: query.group ?? "",
++  });
++  return resolve(
++    host,
++    `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPortrait?${params}`,
++  );
++};
++
++// Both tables put their headings in ordinary rows, so a row only counts as
++// a player once its rank is a number.
++const isRankedRow = (row) => /^\d+$/.test((row.rank ?? "").trim());
++
++// Split from the request so the offsets above can be tested against saved
++// pages rather than whatever click-tt is serving today.
++const parseGroupRanking = (html, type) =>
++  new Promise((res) => {
++    const players = [];
++    osmosis
++      .parse(html)
++      .find("table.result-set tr")
++      .set(rankingColumns(RANKING_TYPES[type]))
++      .data((row) => {
++        if (isRankedRow(row)) players.push(simplifyLinks(row));
++      })
++      .done(() => res({ players }));
++  });
++
++function groupRanking({ url, type = "singles", displayTyp = "gesamt" }) {
++  const ranking = RANKING_TYPES[type];
++  if (!ranking) {
++    return Promise.reject(
++      new Error(
++        `unknown ranking type "${type}", expected one of ${Object.keys(RANKING_TYPES)}`,
++      ),
++    );
++  }
++  if (!ROUNDS.includes(displayTyp)) {
++    return Promise.reject(
++      new Error(`unknown round "${displayTyp}", expected one of ${ROUNDS}`),
++    );
++  }
++
++  return new Promise((res) => {
++    const players = [];
++    osmosis
++      .get(groupPortraitUrl(url, ranking.ratingType, displayTyp))
++      .find("#content table.result-set tr")
++      .set(rankingColumns(ranking))
++      .error(error("scraping error in /groupRanking, continuing anyway"))
++      .data((row) => {
++        if (isRankedRow(row)) players.push(simplifyLinks(row));
++      })
++      .done(() => res({ type, displayTyp, players }));
++  });
++}
++
+ function clubTeams(id) {
+   return new Promise((res, rej) => {
+     osmosis
+@@ -845,6 +933,9 @@ module.exports = {
+   team,
+   club,
+   clubTeams,
++  groupRanking,
++  groupPortraitUrl,
++  parseGroupRanking,
+   game,
+   player,
+   elo,
+diff --git a/server/lib/scraper.test.js b/server/lib/scraper.test.js
+index 7f7c19a..e280f43 100644
+--- a/server/lib/scraper.test.js
++++ b/server/lib/scraper.test.js
+@@ -1,5 +1,7 @@
+ const test = require("tape");
+ const moment = require("moment");
++const fs = require("fs");
++const path = require("path");
+ const scraper = require("./scraper");
+ 
+ // helpers
+@@ -159,3 +161,62 @@ test("team", async t => {
+   })
+   t.equal(typeof response.breadcrumbs[1].name, "string");
+ })
++
++const fixture = (name) =>
++  fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8");
++
++test("groupPortraitUrl carries the championship and group over", (t) => {
++  // Express hands us the url already decoded, so "26/27" arrives with a
++  // real slash and has to be re-encoded.
++  const url =
++    "/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV 26/27&group=219333";
++  const built = scraper.groupPortraitUrl(url, "topRatingTotal", "gesamt");
++
++  t.ok(built.includes("championship=NWTTV+26%2F27"));
++  t.ok(built.includes("group=219333"));
++  t.ok(built.includes("type=topRatingTotal"));
++  t.ok(built.includes("displayTyp=gesamt"));
++  t.end();
++});
++
++test("parseGroupRanking reads the singles table", async (t) => {
++  const { players } = await scraper.parseGroupRanking(
++    fixture("group-ranking-singles.html"),
++    "singles",
++  );
++
++  t.ok(players.length > 0);
++  t.equal(players[0].rank, "1");
++  t.ok(players[0].team, "has a team");
++  t.match(players[0].balance, /^\d+:\d+$/, "balance looks like a W:L score");
++  t.match(players[0].diff, /^[+-]?\d+$/, "diff looks like a signed number");
++  t.end();
++});
++
++test("parseGroupRanking reads the doubles table, which has one column fewer", async (t) => {
++  // The singles table carries an empty column between team and balance and
++  // the doubles table does not. Reading doubles with the singles offsets
++  // silently empties both score columns.
++  const { players } = await scraper.parseGroupRanking(
++    fixture("group-ranking-doubles.html"),
++    "doubles",
++  );
++
++  t.ok(players.length > 0);
++  t.equal(players[0].rank, "1");
++  t.match(players[0].balance, /^\d+:\d+$/, "balance looks like a W:L score");
++  t.match(players[0].diff, /^[+-]?\d+$/, "diff looks like a signed number");
++  t.end();
++});
++
++test("parseGroupRanking drops the header rows", async (t) => {
++  const { players } = await scraper.parseGroupRanking(
++    fixture("group-ranking-singles.html"),
++    "singles",
++  );
++
++  // "Top" and "Top-Bilanzen" are table headings, not players.
++  t.notok(players.some((p) => p.rank === "Top"));
++  t.ok(players.every((p) => /^\d+$/.test(p.rank)));
++  t.end();
++});

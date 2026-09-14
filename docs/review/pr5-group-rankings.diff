@@ -1,0 +1,1689 @@
+diff --git a/client/src/components/ranking/index.js b/client/src/components/ranking/index.js
+new file mode 100644
+index 0000000..13c849b
+--- /dev/null
++++ b/client/src/components/ranking/index.js
+@@ -0,0 +1,124 @@
++import { h, Component } from "preact";
++
++import clientHref from "../../lib/link";
++import { API_ORIGIN } from "../../lib/model";
++
++import LinkRow from "../link-row/";
++import Table from "../table";
++
++// Upstream publishes every ranking for the first half of the season, the
++// second half, or both combined. The same three rounds apply to the tables
++// and schedules, so this control is written to be reused there.
++const ROUNDS = [
++  { key: "gesamt", label: "Gesamt" },
++  { key: "vorrunde", label: "Vorrunde" },
++  { key: "rueckrunde", label: "Rückrunde" },
++];
++
++export default class Ranking extends Component {
++  state = { round: "gesamt", players: [], pending: true, failed: false };
++
++  load(round) {
++    const { href, type } = this.props;
++    const params = new URLSearchParams({ url: href, type, displayTyp: round });
++
++    this.setState({ pending: true, failed: false });
++    fetch(`${API_ORIGIN}/group-ranking?${params}`)
++      .then((response) => {
++        if (!response.ok) throw new Error(response.statusText);
++        return response.json();
++      })
++      .then(({ players }) => this.setState({ players, pending: false }))
++      .catch(() => this.setState({ pending: false, failed: true }));
++  }
++
++  setRound = (round) => {
++    this.setState({ round });
++    this.load(round);
++  };
++
++  componentDidMount() {
++    this.load(this.state.round);
++  }
++
++  componentDidUpdate(previous) {
++    // The league route keeps this component mounted when you move between
++    // leagues or switch between singles and doubles, so both have to reload.
++    if (
++      previous.type !== this.props.type ||
++      previous.href !== this.props.href
++    ) {
++      this.load(this.state.round);
++    }
++  }
++
++  render({ type }, { round, players, pending, failed }) {
++    return (
++      <>
++        <div class="buttons has-addons mb-4">
++          {ROUNDS.map(({ key, label }) => (
++            <button
++              key={key}
++              class={`button is-small ${
++                round === key ? "is-link is-selected" : ""
++              }`}
++              onClick={() => this.setRound(key)}
++            >
++              {label}
++            </button>
++          ))}
++        </div>
++        {failed ? (
++          <p>Diese Rangliste konnte nicht geladen werden.</p>
++        ) : pending ? (
++          <p>Rangliste wird geladen …</p>
++        ) : players.length === 0 ? (
++          <p>Für diese Runde gibt es noch keine Rangliste.</p>
++        ) : (
++          <Table>
++            <thead>
++              <tr>
++                <th class="center">Rang</th>
++                <th>{type === "doubles" ? "Doppel" : "Name"}</th>
++                <th class="optional">Mannschaft</th>
++                <th class="center">Bilanz</th>
++                <th class="center optional-2">+/-</th>
++              </tr>
++            </thead>
++            <tbody>
++              {players.map((player, index) => (
++                <RankingRow key={`${player.name}-${index}`} player={player} />
++              ))}
++            </tbody>
++          </Table>
++        )}
++      </>
++    );
++  }
++}
++
++function RankingRow({ player }) {
++  const cells = [
++    <td key="rank" class="center">
++      {player.rank}
++    </td>,
++    <td key="name">{player.name}</td>,
++    <td key="team" class="optional">
++      {player.team}
++    </td>,
++    <td key="balance" class="result center">
++      {player.balance}
++    </td>,
++    <td key="diff" class="center optional-2">
++      {player.diff}
++    </td>,
++  ];
++
++  // A doubles row names a pairing rather than one player, so it carries no
++  // link to a portrait.
++  return player.href ? (
++    <LinkRow href={clientHref(player.href)}>{cells}</LinkRow>
++  ) : (
++    <tr>{cells}</tr>
++  );
++}
+diff --git a/client/src/routes/league/index.js b/client/src/routes/league/index.js
+index c1d1805..d8d643a 100644
+--- a/client/src/routes/league/index.js
++++ b/client/src/routes/league/index.js
+@@ -17,6 +17,7 @@ import LinkRow from "../../components/link-row/";
+ import Table from "../../components/table";
+ import Tabs from "../../components/tabs";
+ import Tab from "../../components/tab";
++import Ranking from "../../components/ranking";
+ 
+ import { API_ORIGIN } from "../../lib/model";
+ 
+@@ -35,12 +36,16 @@ class League extends Component {
+ 
+     tab = clubs.length === 0 ? "schedule" : tab || "table";
+ 
+-    const content =
+-      tab === "table" ? (
+-        <LeagueTable {...{ clubs, href }} />
+-      ) : (
+-        <Schedule {...{ chunks }} />
++    let content;
++    if (tab === "ranking" || tab === "doubles") {
++      content = (
++        <Ranking href={href} type={tab === "doubles" ? "doubles" : "singles"} />
+       );
++    } else if (tab === "table") {
++      content = <LeagueTable {...{ clubs, href }} />;
++    } else {
++      content = <Schedule {...{ chunks }} />;
++    }
+     return (
+       <div class={style.profile}>
+         <Helmet title={league} />
+@@ -50,6 +55,8 @@ class League extends Component {
+             <Tabs active={tab} onChange={this.handleChange}>
+               <Tab name="table">Tabelle</Tab>
+               <Tab name="schedule">Spielplan</Tab>
++              <Tab name="ranking">Rangliste</Tab>
++              <Tab name="doubles">Doppel</Tab>
+             </Tabs>
+           ) : (
+             <span />
+diff --git a/server/lib/fixtures/club-teams.html b/server/lib/fixtures/club-teams.html
+index baa561d..49fbced 100644
+--- a/server/lib/fixtures/club-teams.html
++++ b/server/lib/fixtures/club-teams.html
+@@ -1,8 +1,266 @@
+-<div id="content-row1"><table class="result-set"><tr>
++<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
++<html xmlns="http://www.w3.org/1999/xhtml" lang="de">
++  <!-- InstanceBegin template="/Templates/Standard.dwt" codeOutsideHTMLIsLocked="false" -->
++  <head>
++    <meta http-equiv="content-type" content="text/html; charset=utf-8" />
++    <meta name="robots" content="all" />
++    <meta name="publisher" content="nuLiga" />
++    <meta name="author" content="nuLiga" />
++    <meta name="nuLigaStatsUrl" content="/nuLigaTTCH/wa/clubTeams/view?club=33048&preferredLanguage=German" />
++<meta name="uLigaStatsRefUrl" />
++
++    <!-- InstanceBeginEditable name="doctitle" -->
++    <title>
++      click-TT
++       &ndash; 
++      Mannschaften
++    </title>
++     <meta name="robots" content="nofollow"></meta> 
++    <!-- InstanceEndEditable -->
++    
++<link rel="stylesheet" type="text/css" href="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/css/print.css?nlv=b63f3d7c" media="print" />
++    
++<link rel="stylesheet" type="text/css" href="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/css/default.css?nlv=b63f3d7c" media="all" />
++    
++<link rel="stylesheet" type="text/css" href="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/css/interface.css?nlv=b63f3d7c" media="screen" />
++    <link rel="stylesheet" type="text/css" href="/sources/template.css?nlv=b63f3d7c" media="screen" />
++
++    
++<link rel="stylesheet" type="text/css" href="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/css/club-offers.css?nlv=b63f3d7c" media="all" />
++    
++<link rel="stylesheet" type="text/css" href="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/css/referee-observation-questionnaire.css?nlv=b63f3d7c" media="all" />
++    
++    <script type="text/javascript" src="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/js/default.js?nlv=b63f3d7c"></script>
++    
++      <script type="text/javascript" src="/banner/federationLists.ujs?nlv=b63f3d7c"></script>
++      <script type="text/javascript" src="/banner/federationFunctions.js?nlv=b63f3d7c"></script>
++      
++      
++      
++    
++    <script type="text/javascript">
++               <!-- 
++      	var tickerposition=0; 
++      	var tickerlength=50; 
++        var tickermessage='';  
++      	function initTerminationMessageTicker() {		 
++      		if ( tickermessage != "" ) {	 
++      			var i, msg=""; 
++      			for ( i=0;i<tickerlength;i++ ) msg += " "; 
++      			msg += "+ + + " + tickermessage + " + + +"; 
++      			document.getElementById("terminationMessage").innerHTML = msg.substr(tickerposition,tickerlength).replace(/ /g," ") + " "; 
++      			if ( tickerposition++ >= msg.length ) tickerposition=0; 
++      			setTimeout("initTerminationMessageTicker()",1500/10);		 
++      	} 
++      }
++       //--> 
++    </script>
++    
++    
++  </head>
++  <body>
++    
++      
++        <div id="banner-super"></div>
++      
++      
++        <div id="banner-skyscraper"></div>
++      
++      <div id="layoutBanner800">
++        <script type="text/javascript">
++          if (typeof layoutBanner800 === 'function') {
++            layoutBanner800();
++          }
++        </script>
++      </div>
++      <div id="layoutBanner801">
++        <script type="text/javascript">
++          if (typeof layoutBanner801 === 'function') {
++            layoutBanner801();
++          }
++        </script>
++      </div>
++    
++
++    <div id="page">
++      
++        <ul id="language-switcher">
++
++	
++	<li class="selected">DE</li>
++	
++	
++
++	
++	
++	<li><a data-language="French" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=33048&preferredLanguage=French">FR</a></li>
++	
++
++	
++	
++	<li><a data-language="Italian" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=33048&preferredLanguage=Italian">IT</a></li>
++	
++
++</ul>
++
++        
++      
++      <div id="header">
++        <div id="logo">
++        
++          
++            
++              <a href="https://www.swisstabletennis.ch"> <img  alt="Home" src="/WebObjects/nuLiga.woa/Frameworks/nuLigaWebResources.framework/WebServerResources/img/spacer.gif?nlv=b63f3d7c" /> </a>
++            
++
++          
++
++        </div>
++        
++          
++            
++            
++                <div id="banner">
++                    <script type="text/javascript">fedBanner100();</script>
++                </div>
++            
++            
++              
++            
++          
++
++        
++
++        
++        <div id="date"> <!-- TODO: publish a reasonable update date --> </div>
++      </div>
++      <div id="tabs-external">
++        
++          
++
++        
++
++      </div>
++      
++
++      <div id="tabs">
++        
++
++        
++
++      </div>
++      
++  
++    <nav id="breadcrumb" aria-label="breadcrumb">
++      
++
++  
++  
++    <a target="_top" href="https://www.swisstabletennis.ch">Home</a>
++    &gt; 
++    <a href="http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/home?federation=STT">click-TT</a>
++    &gt; 
++  
++
++      <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubSearch?federation=STT">Vereine</a>
++      &gt;
++      <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=33048">Basel</a>
++      &gt;
++    </nav>
++    <div id="container" class="container-fluid">
++      <div class="row">
++      <div id="navigation" class="col-auto">
++<ul>
++  <li><strong>Startseite</strong>
++    <ul>
++      <li><a href="/index.htm.de">Startseite / Login </a></li>
++    </ul>
++  </li>
++  <li><strong>Spielbetrieb 2026/27</strong>
++    <ul>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=STT+26/27&preferredLanguage=German">Nationalliga 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=AGTT+26/27&preferredLanguage=German">AGTT 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=ANJTT+26/27&preferredLanguage=German">ANJTT 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=ATTT+26/27&preferredLanguage=German">ATTT 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=AVVF+26/27&preferredLanguage=German">AVVF 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=MTTV+26/27&preferredLanguage=German">MTTV 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=NWTTV+26/27&preferredLanguage=German">NWTTV 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=OTTV+26/27&preferredLanguage=German">OTTV 2026/27</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=TTVI+26/27&preferredLanguage=German">TTVI 2026/27</a></li>
++    </ul>
++  </li>
++  <li><strong>Cup 2026/27</strong>
++   <ul>
++   <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=Schweizer+Cup+26/27&preferredLanguage=German">Schweizer Cup 2026/27</a></li>
++      <li><form name="nav_form1" method="get" action="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage">
++          <select name="championship" onChange="this.form.submit();">
++            <option selected>RV-Cups ...</option>
++            <option value="AGTT Cup 26/27">AGTT Cup 2026/27</option>
++            <option value="ANJTT Cup 26/27">ANJTT Coupe 2026/27</option>
++            <option value="ATTT Cup 26/27">ATTT Cup 2026/27</option>
++            <option value="AVVF Coupe 26/27">AVVF Coupe 2026/27</option>
++            <option value="NWTTV Cup 26/27">NWTTV Cup 2026/27</option>
++            <option value="OTTV Cup 26/27">OTTV Cup 2026/27</option>
++            <option value="TTVI Cup 26/27">TTVI Cup 2026/27</option>
++            <option value="MTTV Cup 26/27">MTTV Cup 2026/27</option>
++          </select>
++          <input type="hidden" name="preferredLanguage" value="German" />
++        </form>
++      </li>
++    </ul>
++  </li>
++  <li><strong>SJC 2026/27</strong>
++    <ul>
++       <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=SJC+26/27&preferredLanguage=German">SJC 2026/27</a></li>
++    </ul>
++  </li>
++  <li><strong>FL 2026/27</strong>
++    <ul>
++       <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/leaguePage?championship=FL+26/27&preferredLanguage=German">FL 2026/27</a></li>
++    </ul>
++  </li>
++  <li><strong>Turniere 2026/27</strong>
++    <ul>
++        <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/tournamentCalendar?federation=STT&preferredLanguage=German&queryDateFrom=01.07.2026&queryDateTo=30.06.2027">Turnierkalender</a></li>
++    </ul>
++  </li>
++  <li><strong>Informationen</strong>
++    <ul>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/championshipArchive?federation=STT">Ergebnisarchiv</a>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/eloFilter?federation=STT&preferredLanguage=German">Elo-Filter</a></li>
++      <li><a href="#" onclick="openEloCalculator()">Elo-Rechner</a></li>
++      <li><a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubSearch?federation=STT&preferredLanguage=German">STT-Vereine</a></li>
++      <!-- <li><a class="picto-pdf" href="http://www.click-tt.ch/static/documents/damenfreigaben.pdf">Damenclubs</a></li>-->
++      <li><a class="picto-pdf" href="http://www.click-tt.ch/static/documents/Klassierungstabelle_2526.pdf">Klassierungstabelle 25/26</a></li>
++      <li><a class="picto-pdf" href="http://www.click-tt.ch/static/documents/Klassierungstabelle_2627.pdf">Klassierungstabelle 26/27</a></li>
++    </ul>
++  </li>
++</ul>
++<script type="text/javascript">
++        function openEloCalculator() {
++          window.open("http://click-tt.ch/static/eloCalculator/eloCalculator.html","Elo-Calculator","config='toolbar=no, menubar=no,scrollbars=no,resizable=no,location=no,directories=no,atus=no,width=220px, height=250px'");
++        }       
++</script>
++</div>
++      <div id="content" class="col">
++        <div id="content-row1">
++          
++          <h1>
++            Basel
++            <br />
++            Mannschaften und Ligeneinteilung</h1>
++          <table class="result-set" cellspacing="0" cellpadding="0" border="0">
++            
++              
++                
++                  <tr>
+                     <td colspan="5">
+                       <h2>STT Nationalligen 2026/27</h2>
+                     </td>
+-                  </tr><tr>
++                  </tr>
++                
++                
++                <tr>
+                   <th>Mannschaft</th>
+                   <th>Liga</th>
+                   <th>Kapitän</th>
+@@ -10,7 +268,9 @@
+                     Tab.-Rang&nbsp;</th>
+                   <th>
+                     Punkte&nbsp;</th>
+-                </tr><tr>
++                </tr>
++              
++              <tr>
+               	
+               	
+                 	<td>Herren</td>
+@@ -20,7 +280,7 @@
+                 </td>
+                 <td>
+                   
+-                    Muster, Anna
++                    Muster, Anna&nbsp;
+                   
+                 </td>
+                 <td>
+@@ -30,14 +290,21 @@
+                     0:4
+                   &nbsp; 
+                 </td>
+-              </tr><tr class="table-split">
++              </tr>
++            
++              
++                
++                
++                  <tr class="table-split">
+                     <td colspan="5">
+                       <h2>
+                       	NWTTV Nordwestschweizer Tischtennisverband 2026/27
+                       	
+                       </h2>
+                     </td>
+-                  </tr><tr>
++                  </tr>
++                
++                <tr>
+                   <th>Mannschaft</th>
+                   <th>Liga</th>
+                   <th>Kapitän</th>
+@@ -45,4 +312,367 @@
+                     Tab.-Rang&nbsp;</th>
+                   <th>
+                     Punkte&nbsp;</th>
+-                </tr></table></div>
+\ No newline at end of file
++                </tr>
++              
++              <tr>
++              	
++              	
++                	<td>Herren II</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219333">1. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Beispiel, Beat&nbsp;
++                  
++                </td>
++                <td>
++                  2&nbsp;</td>
++                <td>
++                  
++                    7:1
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren III</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219333">1. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Probe, Chiara&nbsp;
++                  
++                </td>
++                <td>
++                  4&nbsp;</td>
++                <td>
++                  
++                    4:4
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren IV</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219334">2. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Vorlage, Dario&nbsp;
++                  
++                </td>
++                <td>
++                  3&nbsp;</td>
++                <td>
++                  
++                    6:2
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren V</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219339">3. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Muster, Anna&nbsp;
++                  
++                </td>
++                <td>
++                  6&nbsp;</td>
++                <td>
++                  
++                    2:6
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren VI</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219338">3. Liga Herren Gruppe 2</a>
++                </td>
++                <td>
++                  
++                    Beispiel, Beat&nbsp;
++                  
++                </td>
++                <td>
++                  1&nbsp;</td>
++                <td>
++                  
++                    7:1
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren VII</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219339">3. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Probe, Chiara&nbsp;
++                  
++                </td>
++                <td>
++                  7&nbsp;</td>
++                <td>
++                  
++                    2:6
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren VIII</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219343">4. Liga Herren Gruppe 2</a>
++                </td>
++                <td>
++                  
++                    Vorlage, Dario&nbsp;
++                  
++                </td>
++                <td>
++                  5&nbsp;</td>
++                <td>
++                  
++                    4:4
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren IX</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219342">4. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Lerch, Kevin Alex&nbsp;
++                  
++                </td>
++                <td>
++                  2&nbsp;</td>
++                <td>
++                  
++                    6:2
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren X</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219344">5. Liga Herren Gruppe 1</a>
++                </td>
++                <td>
++                  
++                    Muster, Anna&nbsp;
++                  
++                </td>
++                <td>
++                  3&nbsp;</td>
++                <td>
++                  
++                    6:2
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Herren XI</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219365">6. Liga Herren Gruppe 2</a>
++                </td>
++                <td>
++                  
++                    Beispiel, Beat&nbsp;
++                  
++                </td>
++                <td>
++                  3&nbsp;</td>
++                <td>
++                  
++                    4:4
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Damen</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219368">1. Liga Damen</a>
++                </td>
++                <td>
++                  
++                    Probe, Chiara&nbsp;
++                  
++                </td>
++                <td>
++                  1&nbsp;</td>
++                <td>
++                  
++                    12:0
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++              <tr>
++              	
++              	
++                	<td>Damen II</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV+26%2F27&amp;group=219368">1. Liga Damen</a>
++                </td>
++                <td>
++                  
++                    Vorlage, Dario&nbsp;
++                  
++                </td>
++                <td>
++                  6&nbsp;</td>
++                <td>
++                  
++                    2:6
++                  &nbsp; 
++                </td>
++              </tr>
++            
++              
++                
++                
++                  <tr class="table-split">
++                    <td colspan="5">
++                      <h2>
++                      	Schweizer Cup 2026/27
++                      	
++                      </h2>
++                    </td>
++                  </tr>
++                
++                <tr>
++                  <th>Mannschaft</th>
++                  <th>Liga</th>
++                  <th>Kapitän</th>
++                  <th>
++                    &nbsp;</th>
++                  <th>
++                    &nbsp;</th>
++                </tr>
++              
++              <tr>
++              	
++              	
++                	<td>Herren</td>
++                
++                <td>
++                  <a href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=Schweizer+Cup+26%2F27&amp;group=219187">2. Hauptrunde Zone 3</a>
++                </td>
++                <td>
++                  
++                    &nbsp;
++                  
++                </td>
++                <td>
++                  &nbsp;</td>
++                <td>
++                  &nbsp; 
++                </td>
++              </tr>
++            
++          </table>
++        </div>
++        <div id="content-col1"> </div>
++        <div id="content-col2"> </div>
++        <div id="content-row2"> </div>
++      </div>
++      </div>
++    </div>
++  
++  
++
++      <div id="footer-external">
++        
++      </div>
++      <div id="footer">
++      	<div id="footer-left">
++    	    
++	        
++	        	<div id="footer-copyright">Für den Inhalt verantwortlich:&nbsp;Swiss Table Tennis </div>
++	        
++	        <div id="footer-link">
++	        	&copy;&nbsp;1999-2026&nbsp;<a target="_blank" href="http://www.datenautomaten.nu">nu Datenautomaten GmbH - Automatisierte internetgestützte Netzwerklösungen</a>
++	        </div>
++	        <div id="footer-navigation">
++	          <a href="http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/contact?federation=STT">Kontakt</a>, 
++	          <a href="http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/legalNotice?federation=STT">Impressum</a>
++	        </div>
++       </div>
++      <div id="footer-right">
++      	<script type="text/javascript">
++	          if (typeof fedBanner104 === 'function') {
++	            fedBanner104();
++	          }
++    	</script>
++      </div>
++  	</div>
++    </div>
++    
++    <script language="JavaScript" type="text/javascript"><!-- Dynamic client side script from WebObjects
++
++//-->
++</script>
++  </body>
++  <!-- InstanceEnd -->
++</html>
+\ No newline at end of file
+diff --git a/server/lib/fixtures/elo-filter.html b/server/lib/fixtures/elo-filter.html
+index 47737a2..c69be99 100644
+--- a/server/lib/fixtures/elo-filter.html
++++ b/server/lib/fixtures/elo-filter.html
+@@ -290,7 +290,7 @@
+           <h1>
+             Elo-Protokoll
+             <br />
+-            Zosel, Christian            
++            Muster, Anna            
+           </h1>
+           <script type="text/javascript">
+   var nu = nu || {};
+diff --git a/server/lib/fixtures/group-ranking-doubles.html b/server/lib/fixtures/group-ranking-doubles.html
+new file mode 100644
+index 0000000..8784a47
+--- /dev/null
++++ b/server/lib/fixtures/group-ranking-doubles.html
+@@ -0,0 +1,29 @@
++<div id="content"><table class="result-set"><tr>
++          <td colspan="5">
++            <h2>Top-Bilanzen</h2>
++          </td>
++        </tr><tr>
++          <th class="center">Top</th>
++          <th>Name, Vorname</th>
++          <th>Mannschaft</th>
++          <th class="center">gesamt</th>
++          <th class="right">+/-</th>
++        </tr><tr>
++            <td class="center">1</td>
++            <td>Muster, Anna / Beispiel, Beat</td>
++            <td>Döttingen</td>
++            <td class="center">2:0</td>
++            <td class="right">+2</td>
++          </tr><tr>
++            <td class="center">2</td>
++            <td>Probe, Chiara / Test, Dario</td>
++            <td>Basel II</td>
++            <td class="center">1:0</td>
++            <td class="right">+1</td>
++          </tr><tr>
++            <td class="center">&nbsp;</td>
++            <td>Muster, Anna / Beispiel, Beat</td>
++            <td>Oberwil</td>
++            <td class="center">1:0</td>
++            <td class="right">+1</td>
++          </tr></table></div>
+\ No newline at end of file
+diff --git a/server/lib/fixtures/group-ranking-singles.html b/server/lib/fixtures/group-ranking-singles.html
+new file mode 100644
+index 0000000..16ab2e3
+--- /dev/null
++++ b/server/lib/fixtures/group-ranking-singles.html
+@@ -0,0 +1,90 @@
++<div id="content"><table class="result-set"><tr>
++          <td colspan="3">
++            <h2>Top-Bilanzen</h2>
++          </td>
++          
++            <td>&nbsp;</td>
++          
++          <td>&nbsp;</td>
++          
++            <td>&nbsp;</td>
++          
++          
++        </tr><tr>
++          <th class="center">Top</th>
++          
++          <th>Name, Vorname</th>
++          
++          <th>Mannschaft</th>
++          
++            <th class="center"> </th>
++          
++          <th class="center">gesamt</th>
++          
++            <th class="right">+/-</th>
++          
++          
++        </tr><tr>
++            <td class="center">1</td>
++            
++            <td>
++              
++		
++		
++			<a title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;season=2026%2F27&amp;person=1000001&amp;club=33048">Muster, Anna</a>
++		
++	
++            </td>
++            
++            <td>Basel II</td>
++            
++              <td class="center">&nbsp;</td>
++            
++            <td class="center">5:1</td>
++            
++              <td class="right">+4</td>
++            
++            
++          </tr><tr>
++            <td class="center">&nbsp;</td>
++            
++            <td>
++              
++		
++		
++			<a title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;season=2026%2F27&amp;person=1000001&amp;club=33039">Beispiel, Beat</a>
++		
++	
++            </td>
++            
++            <td>Baden-Wettingen</td>
++            
++              <td class="center">&nbsp;</td>
++            
++            <td class="center">5:1</td>
++            
++              <td class="right">+4</td>
++            
++            
++          </tr><tr>
++            <td class="center">&nbsp;</td>
++            
++            <td>
++              
++		
++		
++			<a title="Spielerportrait und head-to-head" href="/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/playerPortrait?federation=STT&amp;season=2026%2F27&amp;person=1000001&amp;club=33039">Probe, Chiara</a>
++		
++	
++            </td>
++            
++            <td>Baden-Wettingen</td>
++            
++              <td class="center">&nbsp;</td>
++            
++            <td class="center">5:1</td>
++            
++              <td class="right">+4</td>
++            
++            
++          </tr></table></div>
+\ No newline at end of file
+diff --git a/server/lib/index.js b/server/lib/index.js
+index 5d2d5e6..5f5f585 100644
+--- a/server/lib/index.js
++++ b/server/lib/index.js
+@@ -88,7 +88,7 @@ app.get("/club/:id", async ({ params }, res) => {
+ 
+ app.get("/club-teams/:id", async ({ params }, res) => {
+   try {
+-    res.json(await scraper.clubTeams(params.id));
++    res.json(await scraper.clubTeams({ id: params.id }));
+   } catch (e) {
+     console.error(e);
+   }
+@@ -96,7 +96,21 @@ app.get("/club-teams/:id", async ({ params }, res) => {
+ 
+ app.get("/club-licences/:id", async ({ params }, res, next) => {
+   try {
+-    res.json(await scraper.clubLicenceMembers(params.id));
++    res.json(await scraper.clubLicenceMembers({ id: params.id }));
++  } catch (e) {
++    next(e);
++  }
++});
++
++app.get("/group-ranking", async ({ query }, res, next) => {
++  try {
++    res.json(
++      await scraper.groupRanking({
++        url: join("/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/", query.url),
++        type: query.type,
++        displayTyp: query.displayTyp,
++      })
++    );
+   } catch (e) {
+     next(e);
+   }
+@@ -104,7 +118,7 @@ app.get("/club-licences/:id", async ({ params }, res, next) => {
+ 
+ app.get("/search/:term", async ({ params }, res) => {
+   try {
+-    res.json({data: await scraper.search(params.term)});
++    res.json({ data: await scraper.search(params.term) });
+   } catch (e) {
+     console.error(e);
+   }
+diff --git a/server/lib/scraper.js b/server/lib/scraper.js
+index 5dd4cca..2f7641a 100644
+--- a/server/lib/scraper.js
++++ b/server/lib/scraper.js
+@@ -14,7 +14,7 @@ function unique(arr) {
+     (entry, index, self) =>
+       self.findIndex((t) => {
+         return t.data === entry.data && t.team === entry.team;
+-      }) === index,
++      }) === index
+   );
+ }
+ 
+@@ -164,7 +164,7 @@ function league(query) {
+         title: "#content-col1 h1",
+         clubs: osmosis
+           .find(
+-            'h2:contains("Tabelle"):last ~ table.result-set:first tr:not(:first-child)',
++            'h2:contains("Tabelle"):last ~ table.result-set:first tr:not(:first-child)'
+           )
+           .set({
+             promotion: "td:nth-child(1) img@title",
+@@ -178,7 +178,7 @@ function league(query) {
+           }),
+         games: osmosis
+           .find(
+-            'h2:contains("Spielplan") ~ table.result-set:first tr:not(:first-child)',
++            'h2:contains("Spielplan") ~ table.result-set:first tr:not(:first-child)'
+           )
+           .set({
+             date: "td:nth-child(2)",
+@@ -261,7 +261,7 @@ const textLines = (html) =>
+ // link list, or the end of the column.
+ const headingBlock = (html, heading) =>
+   html.match(
+-    new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i"),
++    new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i")
+   )?.[1] ?? "";
+ 
+ // Club address, venues and founding year from the page header.
+@@ -312,8 +312,8 @@ function club(id) {
+           // headings this page is parsed by would read "Contact Address"
+           // and "Matchlocation 1" instead. The app is German; asking for
+           // German keeps the page and the parser in step.
+-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}&preferredLanguage=German`,
+-        ),
++          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}&preferredLanguage=German`
++        )
+       )
+       .find("#content")
+       .set({
+@@ -322,7 +322,7 @@ function club(id) {
+         profileHtml: "#content-row2:html",
+         lastMatches: osmosis
+           .find(
+-            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Rückschau')]) > 0]//tr",
++            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Rückschau')]) > 0]//tr"
+           )
+           .set({
+             date: "td:nth-child(2)",
+@@ -335,7 +335,7 @@ function club(id) {
+           }),
+         nextMatches: osmosis
+           .find(
+-            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Vorschau')]) > 0]//tr",
++            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Vorschau')]) > 0]//tr"
+           )
+           .set({
+             date: "td:nth-child(2)",
+@@ -353,12 +353,12 @@ function club(id) {
+             toArray(data.lastMatches)
+               .filter((m) => m.time)
+               .map(simplifyLinks)
+-              .map(extractTime),
++              .map(extractTime)
+           ),
+           nextMatches: asChunks(
+             toArray(data.nextMatches)
+               .filter((m) => !m.result && m.time)
+-              .map(extractTime),
++              .map(extractTime)
+           ),
+           // deprecated
+           chunks: asChunks(arrayify(data.lastMatches).map(simplifyLinks)),
+@@ -383,18 +383,6 @@ const TEAM_COLUMNS = {
+ 
+ // Split from the request so the columns above can be tested against a saved
+ // page rather than whatever click-tt is serving today.
+-const parseClubTeams = (html) =>
+-  new Promise((res) => {
+-    const teams = [];
+-    osmosis
+-      .parse(html)
+-      .find(TEAM_ROWS)
+-      .set(TEAM_COLUMNS)
+-      .error(error("parse error in parseClubTeams"))
+-      .data((row) => teams.push(simplifyLinks(row)))
+-      .done(() => res({ teams }));
+-  });
+-
+ // The licence number is in this table upstream and is deliberately not
+ // listed here: it identifies a person and adds nothing to browsing a roster.
+ // The row set and the columns are both shared by the live request and the
+@@ -413,29 +401,14 @@ const LICENCE_COLUMNS = {
+ 
+ // Split from the request so the selectors above can be tested against a
+ // saved page instead of whatever click-tt is serving today.
+-const parseLicenceMembers = (html) =>
+-  new Promise((res) => {
+-    const players = [];
+-    osmosis
+-      .parse(html)
+-      .find(LICENCE_ROWS)
+-      .set(LICENCE_COLUMNS)
+-      .error(error("parse error in parseLicenceMembers"))
+-      .data((row) => players.push(simplifyLinks(row)))
+-      .done(() => res({ players }));
+-  });
+-
+ // The federation's roster of licensed players for one club.
+-function clubLicenceMembers(id) {
++function clubLicenceMembers({ id, html }) {
+   return new Promise((res) => {
+     const players = [];
+-    osmosis
+-      .get(
+-        resolve(
+-          host,
+-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
+-        ),
+-      )
++    sourceFor({
++      html,
++      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
++    })
+       .find(LICENCE_ROWS)
+       .set(LICENCE_COLUMNS)
+       .error(error("scraping error in /clubLicenceMembers, continuing anyway"))
+@@ -444,30 +417,135 @@ function clubLicenceMembers(id) {
+   });
+ }
+ 
+-function clubTeams(id) {
+-  return new Promise((res, rej) => {
+-    osmosis
+-      .get(
+-        resolve(
+-          host,
+-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
+-        ),
++// Upstream publishes each ranking for the first half of the season, the
++// second half, or both combined.
++const ROUNDS = ["vorrunde", "rueckrunde", "gesamt"];
++
++// The two ranking tables are not the same shape: the singles table carries
++// an empty column between the team and the balance, the doubles table does
++// not. Reading one with the other's offsets empties both score columns
++// without failing, so the offsets live with the type.
++const RANKING_TYPES = {
++  singles: { ratingType: "topRatingTotal", balance: 5, diff: 6 },
++  doubles: { ratingType: "topRatingsDouble", balance: 4, diff: 5 },
++};
++
++const rankingColumns = ({ balance, diff }) => ({
++  rank: "td:nth-child(1)",
++  name: "td:nth-child(2)",
++  href: "td:nth-child(2) a@href",
++  team: "td:nth-child(3)",
++  balance: `td:nth-child(${balance})`,
++  diff: `td:nth-child(${diff})`,
++});
++
++// A ranking lives on a different endpoint than the group page but is
++// addressed by the same championship and group, so those are lifted off
++// whatever league URL the client already holds.
++const groupPortraitUrl = (url, ratingType, displayTyp) => {
++  const { query } = parse(url, true);
++  const params = new URLSearchParams({
++    site: "GroupPortraitPage",
++    displayTyp,
++    type: ratingType,
++    championship: query.championship ?? "",
++    group: query.group ?? "",
++  });
++  return resolve(
++    host,
++    `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPortrait?${params}`
++  );
++};
++
++// The row set is shared with the live request below. The columns break
++// loudly when upstream moves them; a row selector breaks silently by
++// matching nothing, so it is the half that has to be shared.
++const RANKING_ROWS = "#content table.result-set tr";
++
++// Both tables put their headings in ordinary rows, so a player has to be
++// told apart by content. A balance is the marker: every player has one and
++// no heading does. Rank cannot serve — see carryRank.
++const isPlayerRow = (row) => /^\d+:\d+$/.test((row.balance ?? "").trim());
++
++// Upstream numbers only the first row of an equal-ranked block and leaves
++// the rest blank, so a tied player arrives with no rank of their own. The
++// blank is a non-breaking space, which trim() removes, so it cannot be
++// distinguished from a missing cell — the last rank seen is carried down
++// instead. Ties are ordinary in these tables, not an edge case.
++const carryRank = () => {
++  let current = "";
++  return (row) => {
++    const rank = (row.rank ?? "").trim();
++    if (rank) current = rank;
++    return { ...row, rank: current };
++  };
++};
++
++const collectPlayers = (chain) =>
++  new Promise((res) => {
++    const rows = [];
++    chain
++      .data((row) => {
++        if (isPlayerRow(row)) rows.push(simplifyLinks(row));
++      })
++      .done(() => res(rows.map(carryRank())));
++  });
++
++// Split from the request so the offsets above can be tested against saved
++// pages rather than whatever click-tt is serving today.
++function groupRanking({ url, html, type = "singles", displayTyp = "gesamt" }) {
++  const ranking = RANKING_TYPES[type];
++  if (!ranking) {
++    return Promise.reject(
++      new Error(
++        `unknown ranking type "${type}", expected one of ${Object.keys(
++          RANKING_TYPES
++        )}`
+       )
++    );
++  }
++  if (!ROUNDS.includes(displayTyp)) {
++    return Promise.reject(
++      new Error(`unknown round "${displayTyp}", expected one of ${ROUNDS}`)
++    );
++  }
++
++  return collectPlayers(
++    sourceFor({
++      html,
++      url: html
++        ? undefined
++        : groupPortraitUrl(url, ranking.ratingType, displayTyp),
++    })
++      .find(RANKING_ROWS)
++      .set(rankingColumns(ranking))
++      .error(error("scraping error in /groupRanking, continuing anyway"))
++  ).then((players) => ({ type, displayTyp, players }));
++}
++
++function clubTeams({ id, html }) {
++  return new Promise((res, rej) => {
++    sourceFor({
++      html,
++      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
++    })
+       .find("#content")
+       .set({
+         title: "#content-row1 h1",
+-        teams: osmosis
+-          .find(TEAM_ROWS)
+-          .set(TEAM_COLUMNS),
++        teams: osmosis.find(TEAM_ROWS).set(TEAM_COLUMNS),
+       })
+       .error(error("scraping error in /clubTeams, continuing anyway"))
+       .data((data) => {
+         const name = splitTitle(data.title)[0];
+-        models.Club.forge({ id })
+-          .save({ name })
+-          .catch(() => {
+-            models.Club.forge().save({ id, name });
+-          });
++        // Caching the club's name is keyed on its id, so there is nothing to
++        // record when the page came from somewhere other than a club request.
++        if (id) {
++          models.Club.forge({ id })
++            .save({ name })
++            .catch(() => {
++              models.Club.forge().save({ id, name });
++            });
++        }
+ 
+         res({
+           name,
+@@ -507,7 +585,7 @@ function team(query, expressRes) {
+         osmosis.set({
+           games: osmosis
+             .find(
+-              "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Spieltermine')]) > 0]//tr[position() != 1]",
++              "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Spieltermine')]) > 0]//tr[position() != 1]"
+             )
+             .set({
+               date: "td:nth-child(2)",
+@@ -517,7 +595,7 @@ function team(query, expressRes) {
+               result: "td:nth-child(10)",
+               href: "td:nth-child(10) a@href",
+             }),
+-        }),
++        })
+       )
+       .error(error("scraping error in /team, continuing anyway"))
+       .data((data) => {
+@@ -534,7 +612,7 @@ function team(query, expressRes) {
+               .map((game) => {
+                 const start = moment(
+                   `${game.date} ${game.time}`,
+-                  "DD.MM.YYYY H:m",
++                  "DD.MM.YYYY H:m"
+                 );
+                 return {
+                   start: start.toDate(),
+@@ -542,7 +620,7 @@ function team(query, expressRes) {
+                   summary: `${game.home} - ${game.guest} ${league}`,
+                   description: game.isHome ? "Heimspiel" : "Auswärtsspiel",
+                 };
+-              }),
++              })
+           );
+ 
+           return cal.serve(expressRes);
+@@ -591,7 +669,7 @@ const player1Lens = R.lensProp("player1");
+ const matchesLens = R.lensProp("matches");
+ const trimPlayers = R.over(
+   matchesLens,
+-  R.map(R.over(player1Lens, R.toUpper())),
++  R.map(R.over(player1Lens, R.toUpper()))
+ );
+ 
+ function game(query) {
+@@ -677,12 +755,12 @@ function player(query) {
+           }),
+         balances: osmosis
+           .find(
+-            "table.result-set table.result-set tr:last-child > td:last-child",
++            "table.result-set table.result-set tr:last-child > td:last-child"
+           )
+           .set("balance"),
+         singles: osmosis
+           .find(
+-            "#content-row1 > table.result-set:nth(2) tr:has(td:nth-child(3) a)",
++            "#content-row1 > table.result-set:nth(2) tr:has(td:nth-child(3) a)"
+           )
+           .set({
+             opponent: "td:nth-child(3)",
+@@ -692,7 +770,7 @@ function player(query) {
+           }),
+         doubles: osmosis
+           .find(
+-            "#content-row1 > table.result-set:nth(3) tr:has(td:nth-child(3) a)",
++            "#content-row1 > table.result-set:nth(3) tr:has(td:nth-child(3) a)"
+           )
+           .set({
+             partner: "td:nth-child(3)",
+@@ -730,7 +808,7 @@ function player(query) {
+                 team: str.substr(0, str.indexOf(":")).trim(),
+                 data: str.substr(str.indexOf(":") + 1).trim(),
+               }))
+-              .filter((e) => e.team.trim()),
++              .filter((e) => e.team.trim())
+           ),
+           singles: toArray(data.singles).map(simplifyLinks),
+           doubles: toArray(data.doubles).map(simplifyObject("partnerHref")),
+@@ -821,7 +899,7 @@ function me(query) {
+           }),
+         balances: osmosis
+           .find(
+-            "table.result-set table.result-set tr:last-child > td:last-child",
++            "table.result-set table.result-set tr:last-child > td:last-child"
+           )
+           .set("balance"),
+       })
+@@ -844,7 +922,7 @@ function me(query) {
+               .map((str) => ({
+                 team: str.substr(0, str.indexOf(":")).trim(),
+                 data: str.substr(str.indexOf(":") + 1).trim(),
+-              })),
++              }))
+           ),
+         });
+       });
+@@ -869,21 +947,23 @@ function _search(filters) {
+         }),
+       })
+       .error(R.pipe(error("search"), rej))
+-      .data((data) => res(arrayify(data.name).filter(Boolean).map(simplifyLinks)));
++      .data((data) =>
++        res(arrayify(data.name).filter(Boolean).map(simplifyLinks))
++      );
+   });
+ }
+ 
+ function termToNames(term) {
+   if (term.includes(",")) {
+-    const parts = term.split(",")
+-    return { lastName: parts[0].trim(), firstName: parts[1].trim()}
++    const parts = term.split(",");
++    return { lastName: parts[0].trim(), firstName: parts[1].trim() };
+   }
+   if (term.includes(" ")) {
+-    const [lastName, ...firstNames] = term.split(" ").reverse()
++    const [lastName, ...firstNames] = term.split(" ").reverse();
+     return {
+       lastName: lastName.trim(),
+-      firstName: firstNames.join(" ").trim()
+-    }
++      firstName: firstNames.join(" ").trim(),
++    };
+   }
+   return null;
+ }
+@@ -894,21 +974,21 @@ async function search(term) {
+   if (parts) {
+     const results = await _search({
+       firstname: parts.firstName,
+-      lastname: parts.lastName
++      lastname: parts.lastName,
+     });
+     if (!results.length) {
+       // no results? try the other way around
+       return await _search({
+         firstname: parts.lastName,
+-        lastname: parts.firstName
++        lastname: parts.firstName,
+       });
+     }
+     return results;
+   }
+ 
+   const values = await Promise.all([
+-    _search({lastname: term}),
+-    _search({firstname: term}),
++    _search({ lastname: term }),
++    _search({ firstname: term }),
+   ]);
+ 
+   return [...values?.[0], ...values?.[1]];
+@@ -924,14 +1004,14 @@ function regionSchedule({ championship, date }) {
+       .post(
+         resolve(
+           host,
+-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/regionMeetingFilter`,
++          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/regionMeetingFilter`
+         ),
+         {
+           championship,
+           dayOfYear,
+           month,
+           filterHomeGuestBackup: false,
+-        },
++        }
+       )
+       .set({
+         games: osmosis.find("table.result-set > tr:not(:first-child)").set({
+@@ -988,9 +1068,9 @@ module.exports = {
+   team,
+   club,
+   clubTeams,
+-  parseClubTeams,
++  groupRanking,
++  groupPortraitUrl,
+   clubLicenceMembers,
+-  parseLicenceMembers,
+   game,
+   player,
+   elo,
+diff --git a/server/lib/scraper.test.js b/server/lib/scraper.test.js
+index 897782e..45e1518 100644
+--- a/server/lib/scraper.test.js
++++ b/server/lib/scraper.test.js
+@@ -137,8 +137,7 @@ test("typical league", async (t) => {
+ test.skip("limited league", async (t) => {
+   // Nati A Playoff 1/4 Final
+   const response = await scraper.league({
+-    url:
+-      "http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=STT+16%2F17&group=201044",
++    url: "http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=STT+16%2F17&group=201044",
+   });
+   t.deepEqual(response.clubs, []);
+   t.equal(typeof response.chunks[0].games[0].home, "string");
+@@ -147,11 +146,11 @@ test.skip("limited league", async (t) => {
+   t.end();
+ });
+ 
+-test("team", async t => {
++test("team", async (t) => {
+   // Royal Bern 1. Herren
+-  const response = await scraper.team(fixture("team-portrait.html"))
++  const response = await scraper.team(fixture("team-portrait.html"));
+   t.equal(typeof response.breadcrumbs[1].name, "string");
+-})
++});
+ 
+ const clubHeader = () =>
+   fs.readFileSync(path.join(__dirname, "fixtures", "club-header.html"), "utf8");
+@@ -200,12 +199,12 @@ test("parseClubProfile treats a whitespace-only element as absent", (t) => {
+   t.end();
+ });
+ 
+-test("parseClubTeams keeps the captain", async (t) => {
++test("clubTeams keeps the captain", async (t) => {
+   const html = fs.readFileSync(
+     path.join(__dirname, "fixtures", "club-teams.html"),
+-    "utf8",
++    "utf8"
+   );
+-  const { teams } = await scraper.parseClubTeams(html);
++  const { teams } = await scraper.clubTeams({ html });
+ 
+   // Pins which column each field is read from, against a saved page. That
+   // catches an edit to TEAM_COLUMNS here; it cannot catch click-tt moving
+@@ -217,12 +216,12 @@ test("parseClubTeams keeps the captain", async (t) => {
+   t.end();
+ });
+ 
+-test("parseLicenceMembers reads the club roster", async (t) => {
++test("clubLicenceMembers reads the club roster", async (t) => {
+   const html = fs.readFileSync(
+     path.join(__dirname, "fixtures", "club-licences.html"),
+-    "utf8",
++    "utf8"
+   );
+-  const { players } = await scraper.parseLicenceMembers(html);
++  const { players } = await scraper.clubLicenceMembers({ html });
+ 
+   t.equal(players.length, 5);
+   t.equal(players[0].classification, "A19");
+@@ -236,12 +235,12 @@ test("parseLicenceMembers reads the club roster", async (t) => {
+   t.end();
+ });
+ 
+-test("parseLicenceMembers leaves the licence number out", async (t) => {
++test("clubLicenceMembers leaves the licence number out", async (t) => {
+   const html = fs.readFileSync(
+     path.join(__dirname, "fixtures", "club-licences.html"),
+-    "utf8",
++    "utf8"
+   );
+-  const { players } = await scraper.parseLicenceMembers(html);
++  const { players } = await scraper.clubLicenceMembers({ html });
+ 
+   // A number identifying a person adds nothing to browsing a roster, so the
+   // column is not carried over. This asserts the shape rather than the
+@@ -250,7 +249,87 @@ test("parseLicenceMembers leaves the licence number out", async (t) => {
+   t.deepEqual(
+     Object.keys(players[0]).sort(),
+     ["classification", "href", "name", "nationality", "series"],
+-    "these fields and no others",
++    "these fields and no others"
++  );
++  t.end();
++});
++
++test("groupPortraitUrl carries the championship and group over", (t) => {
++  // Express hands us the url already decoded, so "26/27" arrives with a
++  // real slash and has to be re-encoded.
++  const url =
++    "/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV 26/27&group=219333";
++  const built = scraper.groupPortraitUrl(url, "topRatingTotal", "gesamt");
++
++  t.ok(built.includes("championship=NWTTV+26%2F27"));
++  t.ok(built.includes("group=219333"));
++  t.ok(built.includes("type=topRatingTotal"));
++  t.ok(built.includes("displayTyp=gesamt"));
++  t.end();
++});
++
++test("groupRanking reads the singles table", async (t) => {
++  const { players } = await scraper.groupRanking({
++    html: fixture("group-ranking-singles.html").html,
++    type: "singles",
++  });
++
++  t.ok(players.length > 0);
++  t.equal(players[0].rank, "1");
++  t.ok(players[0].team, "has a team");
++  t.match(players[0].balance, /^\d+:\d+$/, "balance looks like a W:L score");
++  t.match(players[0].diff, /^[+-]?\d+$/, "diff looks like a signed number");
++  t.end();
++});
++
++test("groupRanking reads the doubles table, which has one column fewer", async (t) => {
++  // The singles table carries an empty column between team and balance and
++  // the doubles table does not. Reading doubles with the singles offsets
++  // silently empties both score columns.
++  const { players } = await scraper.groupRanking({
++    html: fixture("group-ranking-doubles.html").html,
++    type: "doubles",
++  });
++
++  t.ok(players.length > 0);
++  t.equal(players[0].rank, "1");
++  t.match(players[0].balance, /^\d+:\d+$/, "balance looks like a W:L score");
++  t.match(players[0].diff, /^[+-]?\d+$/, "diff looks like a signed number");
++  t.end();
++});
++
++test("groupRanking keeps players who share a rank", async (t) => {
++  // Upstream numbers only the first row of an equal-ranked block and blanks
++  // the rest with a non-breaking space. Filtering on a numeric rank threw
++  // those rows away, and ties are ordinary in these tables.
++  const { players } = await scraper.groupRanking({
++    html: fixture("group-ranking-singles.html").html,
++    type: "singles",
++  });
++
++  t.equal(players.length, 3, "every player row survives, tied or not");
++  t.deepEqual(
++    players.map((p) => p.rank),
++    ["1", "1", "1"],
++    "a tied row carries the rank of the block it belongs to"
+   );
++  t.ok(
++    players.every((p) => /^\d+:\d+$/.test(p.balance)),
++    "every row kept has a balance"
++  );
++  t.end();
++});
++
++test("groupRanking drops the header rows", async (t) => {
++  const { players } = await scraper.groupRanking({
++    html: fixture("group-ranking-singles.html").html,
++    type: "singles",
++  });
++
++  // "Top" and "Top-Bilanzen" are table headings, not players. They are
++  // excluded by having no balance, not by their rank.
++  t.notok(players.some((p) => p.name === "Name, Vorname"));
++  t.notok(players.some((p) => p.rank === "Top"));
++  t.ok(players.every((p) => /^\d+$/.test(p.rank)));
+   t.end();
+ });

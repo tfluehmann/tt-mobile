@@ -1,0 +1,258 @@
+# SEED — not a validated journey.
+#
+# Derived from code surfaces and public click-tt pages, NOT from user research.
+# No interviews were conducted for this journey (no feedback channel exists for this product).
+# Every step below is inferred from what the app implements, not observed from anyone using it.
+# Do not treat emotional arc, pain points or motivations as evidence. They are placeholders
+# for the product-owner wave to replace with researched content once a feedback channel exists.
+#
+# Source: docs/feature/clicktt-coverage-gap/feature-delta.md
+
+journey:
+  id: player-checks-match-context
+  name: "Player resolves their match, team and rating context on a phone"
+  status: seed
+  validated: false
+  evidence_basis: code-and-public-page-inspection
+  feature_id: clicktt-coverage-gap
+  created: 2026-09-12
+
+persona:
+  id: P1
+  name: "Licensed club player"
+  status: sketch-unvalidated
+  # Inferred from surfaces the app presupposes, each traced in feature-delta.md
+  inferred_attributes:
+    - attribute: "Holds a click-tt player profile"
+      evidence: "client/src/lib/model.js:5; client/src/routes/player/index.js:22"
+      tag: CODE
+    - attribute: "Belongs to a club and one or more teams"
+      evidence: "client/src/routes/home/index.js:128-155"
+      tag: CODE
+    - attribute: "Plays in one of nine regional associations"
+      evidence: "client/src/routes/home/index.js:43-53"
+      tag: CODE
+    - attribute: "Is assumed by the product to read German"
+      evidence: "client/src/components/app.js:43"
+      tag: CODE
+      note: >-
+        This is an assumption encoded in the product, not a researched finding.
+        Four of the nine associations serve non-German-speaking regions. See O1.
+
+  unknown:
+    - "Frequency of use — no analytics exist (constraint C1: nothing is persisted)"
+    - "Whether context is checked before, during or after a match"
+    - "Preferred language of players in AGTT, ANJTT, AVVF, TTVI"
+    - "Whether any player wants notifications (O5's core untested premise)"
+
+steps:
+  - id: S1
+    job_step: locate
+    name: "Find my team or my player page"
+    implemented: true
+    surface: "client/src/routes/home/index.js:128-155 (personalised links when 'me' is set)"
+    notes: >-
+      Personalisation is a single href in localStorage, not an account. It does not
+      survive a device change or a cleared browser store.
+    gaps: []
+
+  - id: S2
+    job_step: monitor
+    name: "Check the league table and where my team stands"
+    implemented: true
+    surface: "server/lib/scraper.js league(); rank, nrOfGames, balance, score, promotion marker"
+    gaps:
+      - id: O1
+        description: "Table renders in German only, including for French- and Italian-speaking regions"
+      - id: O8
+        description: >-
+          Only the aggregate table is scraped. displayTyp {vorrunde, rueckrunde, gesamt} is a
+          CROSS-CUTTING ENABLER shared by every group-level endpoint, not a feature of this step —
+          threading it once yields three variants of the table, schedule, all O7 views and O13
+          [CODE: server/lib/scraper.js:158,172; client/src/routes/league/index.js:51-52]
+
+  - id: S3
+    job_step: prepare
+    name: "See my next fixture, when and where"
+    implemented: true
+    surface: "client/src/routes/team/index.js:49 (locations/venue); iCal export via client/src/lib/model.js:icalHref"
+    gaps:
+      - id: O5
+        description: "No reminder or notification — requires persistence layer"
+        blocked_by: C1
+
+  - id: S4
+    job_step: confirm
+    name: "Size up an upcoming opponent"
+    implemented: partial
+    surface: "Elo values and chart exist; server/lib/scraper.js:654 computes p(win) internally"
+    gaps:
+      - id: O3
+        description: "Win probability is computed but never shown to the player"
+
+  - id: S5
+    job_step: execute
+    name: "Read a match result down to individual sets"
+    implemented: true
+    surface: "client/src/routes/game/index.js:67 (set scores s1..s5)"
+    gaps: []
+
+  - id: S6
+    job_step: conclude
+    name: "See how a result moved my rating"
+    implemented: true
+    surface: "Elo chart, with forward projection for unrated matches (server/lib/scraper.js:634-642)"
+    gaps:
+      - id: O5
+        description: "No cross-season trend view without scraping past seasons on demand"
+
+  - id: S7
+    job_step: define
+    name: "Find a tournament to enter"
+    implemented: false
+    surface: null
+    gaps:
+      - id: O2
+        description: >-
+          click-tt exposes a tournaments module (Tournois/Tornei, verified live 2026-09-12);
+          tt-mobile has no tournament surface at all. Page structure unexamined — needs a spike.
+
+  - id: S8
+    job_step: monitor
+    name: "See where I rank among players in my league"
+    implemented: false
+    surface: null
+    gaps:
+      - id: O7
+        description: >-
+          click-tt publishes group-level player statistics from a separate groupPortrait endpoint:
+          three type values (topRatingTotal, topRatingsDouble, statisticOverview) x three displayTyp
+          values (vorrunde, rueckrunde, gesamt) = nine views from one scraper function. The app has
+          no such surface [CODE: no groupPortrait export at server/lib/scraper.js:840-853]. Rows link
+          to playerPortrait hrefs the existing player route already consumes, so S8 feeds back into
+          S1/S4.
+      - id: O7-note
+        description: >-
+          statisticOverview (Bilanzuebersicht) is richer than the top-N ranking — every player in the
+          league grouped by team, with Einsaetze and Einzel/Doppel columns. Likely the better default
+          view for scouting.
+    note: >-
+      This step is absent from the app entirely. Whether players actually want it is untested —
+      it is inferred from the platform publishing it, not from anyone asking.
+
+  - id: S9
+    job_step: locate
+    name: "Reach the opposing captain or confirm a venue"
+    implemented: partial
+    surface: "Venues render at client/src/routes/team/index.js:49"
+    gaps:
+      - id: O15
+        description: >-
+          Captain NAME is already scraped [CODE: server/lib/scraper.js:312] and rendered nowhere
+          in the client [CODE: grep of client/src, zero hits]. Displaying it needs no scraper
+          change at all — the smallest change in the brief.
+      - id: O9
+        description: >-
+          click-tt exposes team contacts via groupInfo?contentType=teamContacts. Venue already
+          covered; contact DETAILS are not. Touches personal data — gated, see open question 6.
+      - id: O10
+        description: >-
+          Club postal address, club-level venue and website URL are section content on
+          clubInfoDisplay — a page the scraper already fetches on every club view
+          [CODE: server/lib/scraper.js:243]. Additional selectors on an existing request.
+
+  - id: S10
+    job_step: locate
+    name: "Look up who plays for a club"
+    implemented: false
+    surface: null
+    gaps:
+      - id: O11
+        description: >-
+          clubLicenceMembersPage lists a club's licensed players (130 rows for TTC Basel):
+          classification, name hyperlinked to playerPortrait, licence number, series, nationality.
+          No contact data on this page. Rows link into the existing player route (VA-13).
+      - id: O14
+        description: >-
+          clubSearch?federation=STT is a club directory. The app's existing search resolves PERSON
+          names [CODE: server/lib/scraper.js:749-755], not clubs. Structure [ASSUMPTION], unfetched.
+
+  - id: S11
+    job_step: prepare
+    name: "Work out who I will actually face, on which board"
+    implemented: false
+    surface: null
+    gaps:
+      - id: O13
+        description: >-
+          groupPools (PRIMARY) returns the nominated regular-player declarations governing lineup
+          order for every team in a league in one request; clubPools is the club-scoped fallback.
+          This is the missing input to S4 — O3's win probability currently assumes the opponent is
+          known, which for a team fixture they are not. Structure [ASSUMPTION], neither page fetched.
+    note: >-
+      Together with S8 and S10 this forms a player-identity theme: who am I playing, and where do
+      I stand among them. All three link into the player route that already works. Coherent as a
+      direction; entirely untested as demand.
+
+emotional_arc:
+  status: not-researched
+  note: >-
+    Deliberately left empty. An emotional arc invented without contact with a player
+    would be fiction presented as insight. To be filled by the product-owner wave
+    once a feedback channel exists (see pre-requisite 5 in feature-delta.md).
+
+constraints:
+  - id: C1
+    summary: "Stateless scraping proxy — only a 3-column club table is persisted"
+    blocks: [O5]
+  - id: C2
+    summary: "Scraper is fragile against upstream change; test coverage is thin"
+  - id: C3
+    summary: "C1 + C2: scheduled ingest would convert visible failures into silent ones"
+  - id: C4
+    summary: "Upstream translates UI chrome only; league/group/team names stay German"
+    bounds: [O1]
+  - id: C5
+    summary: "Anonymous click-tt access only; no authenticated surface"
+  - id: C6
+    summary: "Unofficial client; relationship with Swiss Table Tennis unassessed"
+  - id: C7
+    summary: >-
+      Neither side of the boundary has been systematically enumerated. This journey's step list is a
+      floor, not a census — five successive surveys each under-reported click-tt, and one grep found
+      a scraped field the client discards. Expect further steps to surface.
+    note: >-
+      Fifth instance added a distinct mechanism: a summarising fetch dropped sub-navigation items
+      from a page already retrieved in full. "I fetched that page" is not evidence of having
+      enumerated it. Enumerate from raw HTML with checkable counts.
+
+unresolved:
+  - id: O16
+    name: "Zuschauer-Matrix (groupAttendances)"
+    status: UNRESOLVED
+    note: >-
+      Content not established — reported cells (25.01, 13.02) read as dates, not spectator counts,
+      so the summary is internally contradictory. Either a fixtures matrix or attendance data
+      elsewhere on the page. Needs a direct look before sizing. Deliberately unscored.
+
+open_questions:
+  - "Do players in the four non-German-speaking associations actually use this app today? Unknowable without a feedback channel."
+  - "Where does this journey actually begin — at home, in the hall, mid-match?"
+  - "Which step carries the most friction? No instrumentation exists to answer this."
+  - >-
+    Does S8 (league ranking) matter more to a club player than S2 in their own language?
+    O7 and O1 are the top two opportunities and no available evidence separates them.
+  - >-
+    Is the player-identity theme (S8 + S10 + S11 / O7 + O11 + O13) the right frame for the next
+    phase? It is the first coherent direction to emerge and shares integration cost, but demand
+    for it is entirely untested.
+  - >-
+    Should the app republish named individuals' contact details (O9 team contacts, O12 club
+    officials)? Owner's decision, not a cost question. Both gated.
+
+gates:
+  G1: NOT_MET
+  G2: NOT_MET
+  G3: NOT_MET
+  G4: NOT_MET
+  reason: "No customer evidence exists for this product; gates were not marked passed on substitute evidence."
