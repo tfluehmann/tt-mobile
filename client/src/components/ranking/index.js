@@ -7,8 +7,7 @@ import LinkRow from "../link-row/";
 import Table from "../table";
 
 // Upstream publishes every ranking for the first half of the season, the
-// second half, or both combined. The same three rounds apply to the tables
-// and schedules, so this control is written to be reused there.
+// second half, or both combined.
 const ROUNDS = [
   { key: "gesamt", label: "Gesamt" },
   { key: "vorrunde", label: "Vorrunde" },
@@ -18,8 +17,13 @@ const ROUNDS = [
 export default class Ranking extends Component {
   state = { round: "gesamt", players: [], pending: true, failed: false };
 
+  // Counts requests so a slow, older answer cannot overwrite a newer one.
+  latestRequest = 0;
+
   load(round) {
     const { href, type } = this.props;
+    const request = ++this.latestRequest;
+    const isCurrent = () => request === this.latestRequest;
     const params = new URLSearchParams({ url: href, type, displayTyp: round });
 
     this.setState({ pending: true, failed: false });
@@ -28,8 +32,12 @@ export default class Ranking extends Component {
         if (!response.ok) throw new Error(response.statusText);
         return response.json();
       })
-      .then(({ players }) => this.setState({ players, pending: false }))
-      .catch(() => this.setState({ pending: false, failed: true }));
+      .then(({ players }) => {
+        if (isCurrent()) this.setState({ players, pending: false });
+      })
+      .catch(() => {
+        if (isCurrent()) this.setState({ pending: false, failed: true });
+      });
   }
 
   setRound = (round) => {
@@ -39,6 +47,11 @@ export default class Ranking extends Component {
 
   componentDidMount() {
     this.load(this.state.round);
+  }
+
+  componentWillUnmount() {
+    // Invalidates any request still in flight.
+    this.latestRequest++;
   }
 
   componentDidUpdate(previous) {
