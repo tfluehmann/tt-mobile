@@ -527,8 +527,9 @@ const collectPlayers = (chain, pageLoaded) =>
 // "rueckrunde" or "gesamt") choose the table. Resolves with
 // { type, displayTyp, players }, where players is empty for a page without
 // ranking rows. Rejects with an error whose status is 400 for an unknown
-// type or round or a url without championship and group, and rejects for a
-// request answered with status 400 or above.
+// type or round or a url without championship and group. Rejects with the
+// scraper's error when the page could not be fetched (connection failure,
+// empty body, or an HTTP status of 400 or above).
 function groupRanking({ url, html, type = "singles", displayTyp = "gesamt" }) {
   if (!Object.hasOwn(RANKING_TYPES, type)) {
     return Promise.reject(

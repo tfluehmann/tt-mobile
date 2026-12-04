@@ -13,11 +13,11 @@ const fixture = (name) => ({
 });
 
 // helpers
-async function rejection(t, promise) {
+async function rejection(t, promise, status) {
   try {
     await promise;
   } catch (e) {
-    t.pass(`rejected: ${e.message}`);
+    t.equal(e.status, status, `rejected with status ${status}: ${e.message}`);
     return;
   }
   t.fail("expected a rejection");
@@ -393,14 +393,14 @@ test("groupRanking reads the doubles table, which has one column fewer", async (
 test("groupRanking rejects an unknown type or round", async (t) => {
   const { html } = fixture("group-ranking-singles.html");
 
-  await rejection(t, scraper.groupRanking({ html, type: "mixed" }));
-  await rejection(t, scraper.groupRanking({ html, type: "toString" }));
-  await rejection(t, scraper.groupRanking({ html, displayTyp: "herbst" }));
+  await rejection(t, scraper.groupRanking({ html, type: "mixed" }), 400);
+  await rejection(t, scraper.groupRanking({ html, type: "toString" }), 400);
+  await rejection(t, scraper.groupRanking({ html, displayTyp: "herbst" }), 400);
   t.end();
 });
 
 test("groupRanking rejects a url without championship and group", async (t) => {
-  await rejection(t, scraper.groupRanking({ url: "/groupPage" }));
+  await rejection(t, scraper.groupRanking({ url: "/groupPage" }), 400);
   t.end();
 });
 
@@ -424,8 +424,8 @@ test("clubTeams resolves with no teams for a page without rows", async (t) => {
 
 test("groupRanking keeps players who share a rank", async (t) => {
   // Upstream numbers only the first row of an equal-ranked block and blanks
-  // the rest with a non-breaking space. Filtering on a numeric rank threw
-  // those rows away, and ties are ordinary in these tables.
+  // the rest with a non-breaking space. Those rows are kept and take the
+  // rank above them.
   const { players } = await scraper.groupRanking({
     html: fixture("group-ranking-singles.html").html,
     type: "singles",
