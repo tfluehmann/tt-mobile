@@ -431,13 +431,23 @@ const LICENCE_COLUMNS = {
 function clubLicenceMembers({ id, html }) {
   return new Promise((res, rej) => {
     const players = [];
+    let pageLoaded = false;
     sourceFor({
       html,
       url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
     })
+      .then((context, data, next) => {
+        pageLoaded = true;
+        next(context, data);
+      })
       .find(LICENCE_ROWS)
       .set(LICENCE_COLUMNS)
-      .error(R.pipe(error("scraping error in /clubLicenceMembers"), rej))
+      .error((e) => {
+        error("scraping error in /clubLicenceMembers")(e);
+        // An empty .find() reports through this handler too; only a page
+        // that never loaded is a failure.
+        if (!pageLoaded) rej(e);
+      })
       .data((row) => players.push(simplifyLinks(row)))
       .done(() => res({ players }));
   });

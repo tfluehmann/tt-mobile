@@ -321,6 +321,15 @@ test("clubLicenceMembers reads the club roster", async (t) => {
   t.end();
 });
 
+test("clubLicenceMembers resolves with no players for a page without rows", async (t) => {
+  const html =
+    "<html><body><div id='content'><table class='result-set'><tr><th>Name</th></tr></table></div></body></html>";
+  const result = await scraper.clubLicenceMembers({ html });
+
+  t.deepEqual(result, { players: [] });
+  t.end();
+});
+
 test("clubLicenceMembers leaves the licence number out", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-licences.html"),
