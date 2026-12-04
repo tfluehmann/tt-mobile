@@ -394,24 +394,6 @@ const TEAM_COLUMNS = {
   points: "td:nth-child(5)",
 };
 
-// Reads the team rows out of club-teams HTML. Resolves with { teams: [] } when
-// the HTML is empty or no row matches.
-const parseClubTeams = (html) =>
-  new Promise((res) => {
-    if (!html || !html.trim()) {
-      res({ teams: [] });
-      return;
-    }
-    const teams = [];
-    osmosis
-      .parse(html)
-      .find(TEAM_ROWS)
-      .set(TEAM_COLUMNS)
-      .error(error("parse error in parseClubTeams"))
-      .data((row) => teams.push(simplifyLinks(row)))
-      .done(() => res({ teams }));
-  });
-
 // Header rows have no link in the name column, so they are skipped. If this
 // matches nothing the player list is empty and no error is raised.
 const LICENCE_ROWS = "#content table.result-set tr:has(td:nth-child(2) a)";
@@ -456,21 +438,158 @@ function clubLicenceMembers({ id, html }) {
   });
 }
 
+// Upstream publishes each ranking for the first half of the season, the
+// second half, or both combined.
+const ROUNDS = ["vorrunde", "rueckrunde", "gesamt"];
+
+// The two ranking tables are not the same shape: the singles table carries
+// an empty column between the team and the balance, the doubles table does
+// not. Reading one with the other's offsets empties both score columns
+// without failing, so the offsets live with the type.
+const RANKING_TYPES = {
+  singles: { ratingType: "topRatingTotal", balance: 5, diff: 6 },
+  doubles: { ratingType: "topRatingsDouble", balance: 4, diff: 5 },
+};
+
+const rankingColumns = ({ balance, diff }) => ({
+  rank: "td:nth-child(1)",
+  name: "td:nth-child(2)",
+  href: "td:nth-child(2) a@href",
+  team: "td:nth-child(3)",
+  balance: `td:nth-child(${balance})`,
+  diff: `td:nth-child(${diff})`,
+});
+
+// A ranking lives on a different endpoint than the group page but is
+// addressed by the same championship and group, so those are lifted off
+// whatever league URL the client already holds.
+const groupPortraitUrl = (url, ratingType, displayTyp) => {
+  const { query } = parse(url, true);
+  const params = new URLSearchParams({
+    site: "GroupPortraitPage",
+    displayTyp,
+    type: ratingType,
+    championship: query.championship ?? "",
+    group: query.group ?? "",
+  });
+  return resolve(
+    host,
+    `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPortrait?${params}`
+  );
+};
+
+// Every row of the result table, headings included; isPlayerRow keeps the
+// players. If it matches nothing the ranking is empty.
+const RANKING_ROWS = "#content table.result-set tr";
+
+// Both tables put their headings in ordinary rows, so a player has to be
+// told apart by content. A balance is the marker: every player has one and
+// no heading does. Rank is blank on tied rows, so it cannot mark a player row.
+const isPlayerRow = (row) => /^\d+:\d+$/.test((row.balance ?? "").trim());
+
+// Upstream numbers only the first row of an equal-ranked block and leaves
+// the rest blank, so a tied player arrives with no rank of their own. The
+// blank is a non-breaking space, which trim() removes, so it cannot be
+// distinguished from a missing cell — the last rank seen is carried down
+// instead.
+const carryRank = () => {
+  let current = "";
+  return (row) => {
+    const rank = (row.rank ?? "").trim();
+    if (rank) current = rank;
+    return { ...row, rank: current };
+  };
+};
+
+// An error for input the caller got wrong, as opposed to a scrape that failed.
+const badRequest = (message) =>
+  Object.assign(new Error(message), { status: 400 });
+
+const collectPlayers = (chain, pageLoaded) =>
+  new Promise((res, rej) => {
+    const rows = [];
+    chain
+      .data((row) => {
+        if (isPlayerRow(row)) rows.push(simplifyLinks(row));
+      })
+      .error((e) => {
+        error("scraping error in /groupRanking")(e);
+        // An empty .find() reports through this handler too; only a page
+        // that never loaded is a failure.
+        if (!pageLoaded()) rej(e);
+      })
+      .done(() => res(rows.map(carryRank())));
+  });
+
+// The players of one league ranking. With html, that markup is parsed
+// instead of fetching; otherwise url is a league URL carrying championship
+// and group, and type ("singles" or "doubles") and displayTyp ("vorrunde",
+// "rueckrunde" or "gesamt") choose the table. Resolves with
+// { type, displayTyp, players }, where players is empty for a page without
+// ranking rows. Rejects with an error whose status is 400 for an unknown
+// type or round or a url without championship and group. Rejects with the
+// scraper's error when the page could not be fetched (connection failure,
+// empty body, or an HTTP status of 400 or above).
+function groupRanking({ url, html, type = "singles", displayTyp = "gesamt" }) {
+  if (!Object.hasOwn(RANKING_TYPES, type)) {
+    return Promise.reject(
+      badRequest(
+        `unknown ranking type "${type}", expected one of ${Object.keys(
+          RANKING_TYPES
+        )}`
+      )
+    );
+  }
+  if (!ROUNDS.includes(displayTyp)) {
+    return Promise.reject(
+      badRequest(`unknown round "${displayTyp}", expected one of ${ROUNDS}`)
+    );
+  }
+  const ranking = RANKING_TYPES[type];
+
+  let portraitUrl;
+  if (!html) {
+    const { query } = parse(url, true);
+    if (!query.championship || !query.group) {
+      return Promise.reject(
+        badRequest("league url needs a championship and a group")
+      );
+    }
+    portraitUrl = groupPortraitUrl(url, ranking.ratingType, displayTyp);
+  }
+
+  let pageLoaded = false;
+  return collectPlayers(
+    sourceFor({ html, url: portraitUrl })
+      .then((context, data, next) => {
+        // No response object when the markup comes from osmosis.parse(html).
+        const response = context.doc().response;
+        pageLoaded = !response || response.statusCode < 400;
+        next(context, data);
+      })
+      .find(RANKING_ROWS)
+      .set(rankingColumns(ranking)),
+    () => pageLoaded
+  ).then((players) => ({ type, displayTyp, players }));
+}
+
 function clubTeams({ id, html }) {
   return new Promise((res, rej) => {
     sourceFor({
       html,
       url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
     })
+      .find("#content")
       .set({
         title: "#content-row1 h1",
-        teamsHtml: "#content:html",
+        teams: osmosis.find(TEAM_ROWS).set(TEAM_COLUMNS),
       })
       .error(error("scraping error in /clubTeams, continuing anyway"))
-      .data(async (data) => {
+      .data((data) => {
         const name = splitTitle(data.title)[0];
-        // Saved markup is not a live page, so it is not written to the database.
-        if (!html) {
+        // Caching the club's name is keyed on its id, so there is nothing to
+        // record when the page came from somewhere other than a club request.
+        if (id) {
           models.Club.forge({ id })
             .save({ name })
             .catch(() => {
@@ -478,8 +597,10 @@ function clubTeams({ id, html }) {
             });
         }
 
-        const { teams } = await parseClubTeams(data.teamsHtml);
-        res({ name, teams });
+        res({
+          name,
+          teams: toArray(data.teams).map(simplifyLinks),
+        });
       });
   });
 }
@@ -996,7 +1117,8 @@ module.exports = {
   team,
   club,
   clubTeams,
-  parseClubTeams,
+  groupRanking,
+  groupPortraitUrl,
   clubLicenceMembers,
   game,
   player,

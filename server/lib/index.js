@@ -102,6 +102,28 @@ app.get("/club-licences/:id", async ({ params }, res, next) => {
   }
 });
 
+app.get("/group-ranking", async ({ query }, res, next) => {
+  if (typeof query.url !== "string") {
+    res.status(400).json({ error: "url is required" });
+    return;
+  }
+  try {
+    res.json(
+      await scraper.groupRanking({
+        url: join("/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/", query.url),
+        type: query.type,
+        displayTyp: query.displayTyp,
+      })
+    );
+  } catch (e) {
+    if (e.status === 400) {
+      res.status(400).json({ error: e.message });
+      return;
+    }
+    next(e);
+  }
+});
+
 app.get("/search/:term", async ({ params }, res) => {
   try {
     res.json({data: await scraper.search(params.term)});
