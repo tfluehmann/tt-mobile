@@ -88,7 +88,7 @@ app.get("/club/:id", async ({ params }, res) => {
 
 app.get("/club-teams/:id", async ({ params }, res) => {
   try {
-    res.json(await scraper.clubTeams(params.id));
+    res.json(await scraper.clubTeams({ id: params.id }));
   } catch (e) {
     console.error(e);
   }

@@ -263,6 +263,23 @@ test("club reads the profile out of the page it fetches", async (t) => {
   t.end();
 });
 
+test("parseClubTeams resolves empty for empty or blank html", async (t) => {
+  t.deepEqual(await scraper.parseClubTeams(""), { teams: [] });
+  t.deepEqual(await scraper.parseClubTeams("  "), { teams: [] });
+  t.end();
+});
+
+test("clubTeams selects the team table out of the page", async (t) => {
+  const { html } = fixture("club-teams.html");
+  const data = await scraper.clubTeams({
+    id: "1",
+    html: `<div id="content">${html}</div>`,
+  });
+  t.equal(data.teams.length, 1);
+  t.equal(data.teams[0].captain, "Muster, Anna");
+  t.end();
+});
+
 test("parseClubTeams keeps the captain", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-teams.html"),

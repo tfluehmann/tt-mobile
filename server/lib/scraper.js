@@ -398,7 +398,7 @@ const TEAM_COLUMNS = {
 // the HTML is empty or no row matches.
 const parseClubTeams = (html) =>
   new Promise((res) => {
-    if (!html) {
+    if (!html || !html.trim()) {
       res({ teams: [] });
       return;
     }
@@ -412,16 +412,12 @@ const parseClubTeams = (html) =>
       .done(() => res({ teams }));
   });
 
-function clubTeams(id) {
+function clubTeams({ id, html }) {
   return new Promise((res, rej) => {
-    osmosis
-      .get(
-        resolve(
-          host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
-        ),
-      )
-      .find("#content")
+    sourceFor({
+      html,
+      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
+    })
       .set({
         title: "#content-row1 h1",
         teamsHtml: "#content:html",
@@ -429,11 +425,14 @@ function clubTeams(id) {
       .error(error("scraping error in /clubTeams, continuing anyway"))
       .data(async (data) => {
         const name = splitTitle(data.title)[0];
-        models.Club.forge({ id })
-          .save({ name })
-          .catch(() => {
-            models.Club.forge().save({ id, name });
-          });
+        // Saved markup is not a live page, so it is not written to the database.
+        if (!html) {
+          models.Club.forge({ id })
+            .save({ name })
+            .catch(() => {
+              models.Club.forge().save({ id, name });
+            });
+        }
 
         const { teams } = await parseClubTeams(data.teamsHtml);
         res({ name, teams });
