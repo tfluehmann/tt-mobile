@@ -427,7 +427,8 @@ const LICENCE_COLUMNS = {
 };
 
 // The federation's roster of licensed players for one club. A failed request
-// rejects; a page that loads without matching rows resolves with no players.
+// (HTTP status 400 or above) rejects; a page that loads without matching rows
+// resolves with no players.
 function clubLicenceMembers({ id, html }) {
   return new Promise((res, rej) => {
     const players = [];
@@ -437,7 +438,9 @@ function clubLicenceMembers({ id, html }) {
       url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
     })
       .then((context, data, next) => {
-        pageLoaded = true;
+        // No response object when the markup comes from osmosis.parse(html).
+        const response = context.doc().response;
+        pageLoaded = !response || response.statusCode < 400;
         next(context, data);
       })
       .find(LICENCE_ROWS)
