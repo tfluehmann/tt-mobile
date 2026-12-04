@@ -80,7 +80,7 @@ endpoints.forEach((path) => {
 
 app.get("/club/:id", async ({ params }, res) => {
   try {
-    res.json(await scraper.club(params.id));
+    res.json(await scraper.club({ id: params.id }));
   } catch (e) {
     console.error(e);
   }

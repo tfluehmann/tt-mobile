@@ -242,17 +242,97 @@ function league(query) {
   });
 }
 
-function club(id) {
+const stripTags = (html) =>
+  html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const textLines = (html) =>
+  html
+    .split(/<br\s*\/?>/i)
+    .map(stripTags)
+    .filter(Boolean);
+
+// The block between one <h2> and whatever ends it: the next heading, the
+// link list, or the end of the column.
+const headingBlock = (html, heading) =>
+  html.match(
+    new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i")
+  )?.[1] ?? "";
+
+// An href read out of markup still carries its entities. Preact escapes what
+// it renders, so an "&amp;" left in one reaches the browser as "&amp;amp;".
+const decodeHref = (href) => href?.replace(/&amp;/g, "&");
+
+const withoutLinks = (html) => html.replace(/<a\b[\s\S]*?<\/a>/gi, "");
+
+// Club address, venues and founding year from the page header.
+//
+// The email is not returned. Upstream writes it with a script call;
+// stripTags removes script elements, so no part of the call reaches the
+// output.
+//
+// The header is malformed markup (an unclosed <p> wraps the address block),
+// so it is taken as HTML and picked apart here rather than addressed with
+// selectors. Link elements are dropped before the text is split into lines;
+// the website and directions links are read from the markup separately.
+const parseClubProfile = (html) => {
+  // A whitespace-only string counts as no header.
+  if (!html || !html.trim()) return null;
+
+  const text = stripTags(html);
+  const contact = headingBlock(html, "Kontaktadresse");
+  const venues = [
+    ...html.matchAll(/<h2>\s*(Spiellokal[^<]*)<\/h2>([\s\S]*?)(?=<h2|<ul|$)/gi),
+  ].map(([, name, body]) => ({
+    name: stripTags(name),
+    address: textLines(withoutLinks(body)),
+    directions: decodeHref(
+      body.match(/href="(https:\/\/www\.google\.com\/maps[^"]*)"/)?.[1]
+    ),
+  }));
+
+  const address = textLines(withoutLinks(contact));
+  const website = decodeHref(contact.match(/href="(https?:\/\/[^"]*)"/)?.[1]);
+
+  // A club number alone is not a profile. Without an address, a venue or a
+  // website there is nothing for the page to show, and returning an object
+  // anyway renders a heading over an empty section — which is what happens
+  // when click-tt answers in a language these headings do not match.
+  if (!address.length && !venues.length && !website) return null;
+
+  return {
+    clubNumber: text.match(/VNr\.:\s*(\d+)/)?.[1],
+    founded: text.match(/Gründungsjahr:\s*(\d{4})/)?.[1],
+    address,
+    website,
+    venues,
+  };
+};
+
+function club({ id, html }) {
   return new Promise((res, rej) => {
-    osmosis
-      .get(
-        resolve(
-          host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}`,
-        ),
-      )
+    sourceFor({
+      html,
+      // Without preferredLanguage click-tt answers in English, so the
+      // headings this page is parsed by would read "Contact Address" and
+      // "Matchlocation 1" instead. The app is German; asking for German
+      // keeps the page and the parser in step.
+      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}&preferredLanguage=German`,
+    })
       .find("#content")
       .set({
+        // The club header is in row 2. Row 1 exists on this page but is
+        // empty, and reads as ten characters of whitespace.
+        profileHtml: "#content-row2:html",
         lastMatches: osmosis
           .find(
             "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Rückschau')]) > 0]//tr",
@@ -281,6 +361,7 @@ function club(id) {
       .error(error("scraping error in /club, continuing anyway"))
       .data((data) => {
         res({
+          profile: parseClubProfile(data.profileHtml),
           lastMatches: asChunks(
             toArray(data.lastMatches)
               .filter((m) => m.time)
@@ -844,6 +925,7 @@ function regionSchedule({ championship, date }) {
 module.exports = {
   endpointQuery,
   arrayify,
+  parseClubProfile,
   assocHistory,
   assoc,
   league,
