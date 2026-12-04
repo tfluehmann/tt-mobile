@@ -412,6 +412,50 @@ const parseClubTeams = (html) =>
       .done(() => res({ teams }));
   });
 
+// Header rows have no link in the name column, so they are skipped. If this
+// matches nothing the player list is empty and no error is raised.
+const LICENCE_ROWS = "#content table.result-set tr:has(td:nth-child(2) a)";
+
+// The licence number (third column) is left out: it identifies a person and
+// the roster does not need it.
+const LICENCE_COLUMNS = {
+  classification: "td:nth-child(1)",
+  name: "td:nth-child(2)",
+  href: "td:nth-child(2) a@href",
+  series: "td:nth-child(4)",
+  nationality: "td:nth-child(5)",
+};
+
+// The federation's roster of licensed players for one club. A failed request
+// (HTTP status 400 or above) rejects; a page that loads without matching rows
+// resolves with no players.
+function clubLicenceMembers({ id, html }) {
+  return new Promise((res, rej) => {
+    const players = [];
+    let pageLoaded = false;
+    sourceFor({
+      html,
+      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
+    })
+      .then((context, data, next) => {
+        // No response object when the markup comes from osmosis.parse(html).
+        const response = context.doc().response;
+        pageLoaded = !response || response.statusCode < 400;
+        next(context, data);
+      })
+      .find(LICENCE_ROWS)
+      .set(LICENCE_COLUMNS)
+      .error((e) => {
+        error("scraping error in /clubLicenceMembers")(e);
+        // An empty .find() reports through this handler too; only a page
+        // that never loaded is a failure.
+        if (!pageLoaded) rej(e);
+      })
+      .data((row) => players.push(simplifyLinks(row)))
+      .done(() => res({ players }));
+  });
+}
+
 function clubTeams({ id, html }) {
   return new Promise((res, rej) => {
     sourceFor({
@@ -953,6 +997,7 @@ module.exports = {
   club,
   clubTeams,
   parseClubTeams,
+  clubLicenceMembers,
   game,
   player,
   elo,

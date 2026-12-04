@@ -301,3 +301,49 @@ test("parseClubTeams keeps the captain", async (t) => {
   });
   t.end();
 });
+
+test("clubLicenceMembers reads the club roster", async (t) => {
+  const html = fs.readFileSync(
+    path.join(__dirname, "fixtures", "club-licences.html"),
+    "utf8",
+  );
+  const { players } = await scraper.clubLicenceMembers({ html });
+
+  t.equal(players.length, 5);
+  t.equal(players[0].classification, "A19");
+  t.equal(players[0].name, "Muster, Anna");
+  t.equal(players[0].series, "Aktive");
+  t.equal(players[0].nationality, "GER");
+  t.ok(players[0].href.startsWith("/playerPortrait"));
+  // Each row links to its own portrait; one shared href would mean the
+  // column is being read from the wrong place.
+  t.equal(new Set(players.map((p) => p.href)).size, players.length);
+  t.end();
+});
+
+test("clubLicenceMembers resolves with no players for a page without rows", async (t) => {
+  const html =
+    "<html><body><div id='content'><table class='result-set'><tr><th>Name</th></tr></table></div></body></html>";
+  const result = await scraper.clubLicenceMembers({ html });
+
+  t.deepEqual(result, { players: [] });
+  t.end();
+});
+
+test("clubLicenceMembers leaves the licence number out", async (t) => {
+  const html = fs.readFileSync(
+    path.join(__dirname, "fixtures", "club-licences.html"),
+    "utf8",
+  );
+  const { players } = await scraper.clubLicenceMembers({ html });
+
+  // The licence number identifies a person, so it is not in the output: each
+  // player has these five fields and no others.
+  t.ok(players.length > 0, "there are players to check");
+  t.deepEqual(
+    Object.keys(players[0]).sort(),
+    ["classification", "href", "name", "nationality", "series"],
+    "these fields and no others",
+  );
+  t.end();
+});
