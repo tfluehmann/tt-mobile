@@ -4,10 +4,10 @@ const fs = require("fs");
 const path = require("path");
 const scraper = require("./scraper");
 
-// These pages are saved copies of the current season. click-tt requires a
-// login for personal content from earlier seasons, so the archived URLs
-// these tests used to fetch no longer carry the data they assert on --
-// see docs/analysis/failing-tests-rca.md. Names in them are invented.
+// Saved click-tt pages, so the suite runs without a network. click-tt requires
+// a login for personal content from earlier seasons, so a live URL stops
+// returning this data after a season change. See
+// docs/analysis/failing-tests-rca.md. Person names in the fixtures are invented.
 const fixture = (name) => ({
   html: fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"),
 });
@@ -153,9 +153,6 @@ test("team", async (t) => {
 });
 
 test("endpointQuery keeps a request from supplying its own markup", (t) => {
-  // Scrapers read saved markup when given html, which is how the tests drive
-  // them offline. A request that could set that field would have its own
-  // content parsed and returned as though it came from click-tt.
   const query = scraper.endpointQuery({
     url: "/groupPage?championship=X&group=1",
     format: "ics",

@@ -2,9 +2,9 @@
 
 **Date**: 2026-09-12 · **Branch point**: `main` @ `879990c` · **Suite**: `server/lib/scraper.test.js`
 
-Five of the 37 tests on `main` fail. They have failed on every feature branch in the
-current round of work, identically, and they are not caused by any of it — the same five
-fail on a clean checkout.
+Five of the 37 tests on `main` failed against click-tt: they asserted on personal data from
+earlier seasons, which click-tt no longer serves without a login. The suite now reads saved
+pages, so these tests no longer depend on the network or on the current season.
 
 ## The failures
 
@@ -74,32 +74,9 @@ the gate is on the content, not on which season the request names.
 - Not a 404 or a moved URL. All three return HTTP 200 with the correct title.
 - Not fixable by naming the old season explicitly.
 
-## Consequences
+## Resolution
 
-**For the suite.** These five tests cannot pass anonymously again. They assert against data
-that click-tt no longer serves without a login, so they are permanently red. Three ways out,
-in order of preference:
-
-1. Repoint them at the current season and derive the season rather than hardcoding it — which
-   makes them fail again next summer unless the season is derived, not pasted.
-2. Convert them to fixture-based tests against saved pages, as the four feature branches now
-   do for the surfaces they added. This removes the network from `npm test` entirely and is
-   the only option that stays green across a season rollover.
-3. Mark them skipped with a reference to this document, so the suite's green means something.
-
-Leaving them red is the worst option: a suite that always shows five failures trains everyone
-to ignore the count, and a real regression hides in it.
-
-**For the roadmap.** The DISCOVER brief (`docs/feature/clicktt-coverage-gap/feature-delta.md`)
-argues under **O5** that historical data is cheaply reachable, because a player's season links
-are already scraped and a past season could simply be fetched on demand — and uses that to
-argue *against* building a persistence layer.
-
-That reasoning does not survive this finding. Earlier-season personal data is not anonymously
-reachable at all. The links are still there; what is behind them is not. Anything historical
-therefore needs either an authenticated session — with the data-protection obligations the
-notice describes, for an unofficial client — or data captured season by season while it is
-still current, which is the persistence layer the brief deferred.
-
-O5's evidence strength should be revisited on that basis. Its cost was judged partly on
-history being free; it is not free.
+The suite reads saved pages from `server/lib/fixtures/` through the same selector chain the
+scrapers use in production, so it stays green across a season rollover and needs no network.
+Anonymous access to earlier-season personal data is not available; reading it would need an
+authenticated session, or data captured season by season while it is still current.
