@@ -3750,11 +3750,6 @@ dotenv@^16.0.0:
   resolved "https://registry.yarnpkg.com/dotenv/-/dotenv-16.4.7.tgz#0e20c5b82950140aa99be360a8a5f52335f53c26"
   integrity sha512-47qPchRCykZC03FhkYAhrvwU4xDBFIj1QPqaarj6mdM/hgUzfPHcpkHJOn3mJAufFeeAxAzeGsr5X0M4k6fLZQ==
 
-dotenv@^4.0.0:
-  version "4.0.0"
-  resolved "https://registry.yarnpkg.com/dotenv/-/dotenv-4.0.0.tgz#864ef1379aced55ce6f95debecdce179f7a0cd1d"
-  integrity sha1-hk7xN5rO1Vzm+V3r7NzhefegzR0=
-
 dunder-proto@^1.0.0, dunder-proto@^1.0.1:
   version "1.0.1"
   resolved "https://registry.yarnpkg.com/dunder-proto/-/dunder-proto-1.0.1.tgz#d7ae667e1dc83482f8b70fd0f6eefc50da30f58a"
@@ -7821,14 +7816,6 @@ postcss@^8.2.1, postcss@^8.2.15, postcss@^8.4.13:
     picocolors "^1.1.1"
     source-map-js "^1.2.1"
 
-preact-cli-plugin-env-vars@^1.2.1:
-  version "1.2.1"
-  resolved "https://registry.yarnpkg.com/preact-cli-plugin-env-vars/-/preact-cli-plugin-env-vars-1.2.1.tgz#ba8b20966746c3f7dbcbd99a8ae49328111a3f19"
-  integrity sha512-2JANOlTwdQjZPLT4LwzChcVSIQwLS1it4rgyR0QgMJ7GPtffmeHbtD3RGg5qSTJAAFvxxw7E/88ll24wOwu1WQ==
-  dependencies:
-    dotenv "^4.0.0"
-    resolve-env-vars "^1.0.0"
-
 preact-cli@^3.3.2:
   version "3.5.1"
   resolved "https://registry.yarnpkg.com/preact-cli/-/preact-cli-3.5.1.tgz#c0ab61e0004cbd74936c32c6bf50011f99bb58dc"
@@ -8488,11 +8475,6 @@ requires-port@^1.0.0:
   version "1.0.0"
   resolved "https://registry.yarnpkg.com/requires-port/-/requires-port-1.0.0.tgz#925d2601d39ac485e091cf0da5c6e694dc3dcaff"
   integrity sha512-KigOCHcocU3XODJxsu8i/j8T9tzT4adHiecwORRQ0ZZFcp7ahwXuRU1m+yuO90C5ZUyGeGfocHDI14M3L3yDAQ==
-
-resolve-env-vars@^1.0.0:
-  version "1.0.0"
-  resolved "https://registry.yarnpkg.com/resolve-env-vars/-/resolve-env-vars-1.0.0.tgz#ddce53ceee7590dfbab445f8b43ec6c0159200dc"
-  integrity sha512-L5i1zTJC2QaVKiYTofGuyUJAYMMSlrZCJfSWMVfa+F9oV+AJm3JAD8mVIPS4hPC+IKCFZRDHGSgYI6NW+TnK7A==
 
 resolve-from@^3.0.0:
   version "3.0.0"
