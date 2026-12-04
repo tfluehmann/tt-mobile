@@ -247,6 +247,11 @@ const stripTags = (html) =>
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<[^>]*>/g, "")
     .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -263,22 +268,24 @@ const headingBlock = (html, heading) =>
     new RegExp(`<h2>\\s*${heading}[^<]*</h2>([\\s\\S]*?)(?=<h2|<ul|$)`, "i")
   )?.[1] ?? "";
 
-// Club address, venues and founding year from the page header.
-//
-// The email is left out on purpose: upstream hides it behind a JavaScript
-// call so that scrapers cannot collect it, and dropping the <script> here
-// respects that rather than undoing it.
-//
-// The header is malformed markup — an unclosed <p> wraps the address block —
-// so it is taken as HTML and picked apart here rather than addressed with
-// selectors.
 // An href read out of markup still carries its entities. Preact escapes what
 // it renders, so an "&amp;" left in one reaches the browser as "&amp;amp;".
 const decodeHref = (href) => href?.replace(/&amp;/g, "&");
 
+const withoutLinks = (html) => html.replace(/<a\b[\s\S]*?<\/a>/gi, "");
+
+// Club address, venues and founding year from the page header.
+//
+// The email is not returned. Upstream writes it with a script call;
+// stripTags removes script elements, so no part of the call reaches the
+// output.
+//
+// The header is malformed markup (an unclosed <p> wraps the address block),
+// so it is taken as HTML and picked apart here rather than addressed with
+// selectors. Link elements are dropped before the text is split into lines;
+// the website and directions links are read from the markup separately.
 const parseClubProfile = (html) => {
-  // An element that exists but holds only whitespace is still a string, so
-  // the emptiness has to be checked rather than the presence.
+  // A whitespace-only string counts as no header.
   if (!html || !html.trim()) return null;
 
   const text = stripTags(html);
@@ -287,13 +294,13 @@ const parseClubProfile = (html) => {
     ...html.matchAll(/<h2>\s*(Spiellokal[^<]*)<\/h2>([\s\S]*?)(?=<h2|<ul|$)/gi),
   ].map(([, name, body]) => ({
     name: stripTags(name),
-    address: textLines(body).filter((line) => line !== "Routenplaner"),
+    address: textLines(withoutLinks(body)),
     directions: decodeHref(
       body.match(/href="(https:\/\/www\.google\.com\/maps[^"]*)"/)?.[1]
     ),
   }));
 
-  const address = textLines(contact).filter((line) => !line.startsWith("www."));
+  const address = textLines(withoutLinks(contact));
   const website = decodeHref(contact.match(/href="(https?:\/\/[^"]*)"/)?.[1]);
 
   // A club number alone is not a profile. Without an address, a venue or a

@@ -196,6 +196,19 @@ test("parseClubProfile reads the club header", (t) => {
   t.end();
 });
 
+test("parseClubProfile decodes entities in text and website", (t) => {
+  t.deepEqual(
+    scraper.parseClubProfile("<h2>Kontaktadresse</h2><p>A &amp; B</p>").address,
+    ["A & B"]
+  );
+  const profile = scraper.parseClubProfile(
+    '<h2>Kontaktadresse</h2><p>X<br><a href="https://x.example/?a=1&amp;b=2">x.example</a></p>'
+  );
+  t.equal(profile.website, "https://x.example/?a=1&b=2");
+  t.deepEqual(profile.address, ["X"], "link text is not an address line");
+  t.end();
+});
+
 test("parseClubProfile drops the script that hides the email", (t) => {
   // Upstream builds the address in JavaScript so that scrapers cannot read
   // it. The script body is dropped rather than evaluated. This does not
@@ -225,17 +238,15 @@ test("parseClubProfile survives a header it cannot read", (t) => {
 
 test("parseClubProfile treats a whitespace-only element as absent", (t) => {
   // #content-row1 exists on the club page and holds ten characters of
-  // whitespace. A truthy check alone would let that render an empty heading.
+  // whitespace, which must not render an empty heading.
   t.equal(scraper.parseClubProfile("\n\t    \n\t  "), null);
   t.equal(scraper.parseClubProfile("   "), null);
   t.end();
 });
 
 test("club reads the profile out of the page it fetches", async (t) => {
-  // The profile parser had its own test long before anything checked which
-  // element feeds it, and it was fed the wrong one: #content-row1 is empty
-  // on this page. Driving the real function from a saved page covers the
-  // selector as well as the parsing.
+  // Runs club() on a saved page, so the #content-row2 selector is covered
+  // as well as the parsing.
   const data = await scraper.club(fixture("club-info.html"));
 
   t.ok(data.profile, "a profile was found, so the selector points somewhere");
@@ -246,8 +257,7 @@ test("club reads the profile out of the page it fetches", async (t) => {
   t.equal(data.profile.venues.length, 1);
   t.equal(data.profile.venues[0].name, "Spiellokal 1");
 
-  // Asking click-tt for German changed the page these tables are read from,
-  // so they are checked alongside the thing that change was made for.
+  // The match tables are read from the same German page as the profile.
   t.ok(data.lastMatches.length > 0, "Rückschau still parses");
   t.ok(data.nextMatches.length > 0, "Vorschau still parses");
   t.end();
