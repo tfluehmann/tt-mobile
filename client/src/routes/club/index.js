@@ -64,8 +64,8 @@ const ClubProfile = ({ profile }) => {
   return (
     <div class="mb-5">
       <h2>Verein</h2>
-      {address.map((line) => (
-        <div key={line}>{line}</div>
+      {address.map((line, i) => (
+        <div key={i}>{line}</div>
       ))}
       {website ? (
         <div>
@@ -75,11 +75,11 @@ const ClubProfile = ({ profile }) => {
         </div>
       ) : null}
       {founded ? <div class="has-text-grey">Gegründet {founded}</div> : null}
-      {venues.map((venue) => (
-        <div key={venue.name} class="mt-3">
+      {venues.map((venue, i) => (
+        <div key={i} class="mt-3">
           <strong>{venue.name}</strong>
-          {venue.address.map((line) => (
-            <div key={line}>{line}</div>
+          {venue.address.map((line, i) => (
+            <div key={i}>{line}</div>
           ))}
           {venue.directions ? (
             <a
