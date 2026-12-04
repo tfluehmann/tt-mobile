@@ -137,7 +137,8 @@ test("typical league", async (t) => {
 test.skip("limited league", async (t) => {
   // Nati A Playoff 1/4 Final
   const response = await scraper.league({
-    url: "http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=STT+16%2F17&group=201044",
+    url:
+      "http://click-tt.ch/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=STT+16%2F17&group=201044",
   });
   t.deepEqual(response.clubs, []);
   t.equal(typeof response.chunks[0].games[0].home, "string");
@@ -160,9 +161,14 @@ test("endpointQuery keeps a request from supplying its own markup", (t) => {
     displayTyp: "gesamt",
   });
 
-  t.deepEqual(Object.keys(query).sort(), ["format", "url"]);
+  t.deepEqual(Object.keys(query).sort(), ["format", "step", "url"]);
   t.equal(query.html, undefined, "html never survives a request");
   t.equal(query.url, "/groupPage?championship=X&group=1", "url is kept");
   t.equal(query.format, "ics", "format is kept, the ics export needs it");
+  t.equal(
+    scraper.endpointQuery({ step: "2" }).step,
+    "2",
+    "step is kept, assocHistory needs it"
+  );
   t.end();
 });

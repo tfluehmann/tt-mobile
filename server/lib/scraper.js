@@ -140,9 +140,9 @@ function assoc({ url }) {
 const sourceFor = ({ url, html }) =>
   html ? osmosis.parse(html) : osmosis.get(resolve(host, url));
 
-// Keeps url and format from a request query and drops every other field,
+// Keeps url, format and step from a request query and drops every other field,
 // including html, which the scrapers would parse instead of fetching.
-const endpointQuery = ({ url, format }) => ({ url, format });
+const endpointQuery = ({ url, format, step }) => ({ url, format, step });
 
 const findBreadcrumbs = (osmosis) =>
   osmosis.find("#breadcrumb a").set("name").set({
