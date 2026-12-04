@@ -302,12 +302,12 @@ test("parseClubTeams keeps the captain", async (t) => {
   t.end();
 });
 
-test("parseLicenceMembers reads the club roster", async (t) => {
+test("clubLicenceMembers reads the club roster", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-licences.html"),
     "utf8",
   );
-  const { players } = await scraper.parseLicenceMembers(html);
+  const { players } = await scraper.clubLicenceMembers({ html });
 
   t.equal(players.length, 5);
   t.equal(players[0].classification, "A19");
@@ -321,16 +321,15 @@ test("parseLicenceMembers reads the club roster", async (t) => {
   t.end();
 });
 
-test("parseLicenceMembers leaves the licence number out", async (t) => {
+test("clubLicenceMembers leaves the licence number out", async (t) => {
   const html = fs.readFileSync(
     path.join(__dirname, "fixtures", "club-licences.html"),
     "utf8",
   );
-  const { players } = await scraper.parseLicenceMembers(html);
+  const { players } = await scraper.clubLicenceMembers({ html });
 
-  // A number identifying a person adds nothing to browsing a roster, so the
-  // column is not carried over. This asserts the shape rather than the
-  // absence of one string, so it cannot pass on an empty result.
+  // The licence number identifies a person, so it is not in the output: each
+  // player has these five fields and no others.
   t.ok(players.length > 0, "there are players to check");
   t.deepEqual(
     Object.keys(players[0]).sort(),

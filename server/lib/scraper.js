@@ -412,14 +412,12 @@ const parseClubTeams = (html) =>
       .done(() => res({ teams }));
   });
 
-// The licence number is in this table upstream and is deliberately not
-// listed here: it identifies a person and adds nothing to browsing a roster.
-// The row set and the columns are both shared by the live request and the
-// parser. The columns break loudly when upstream moves them — a wrong value
-// fails a test. The row selector breaks silently: it simply matches nothing,
-// so it is the half that has to be shared, not the half that looks fragile.
+// Header rows have no link in the name column, so they are skipped. If this
+// matches nothing the player list is empty and no error is raised.
 const LICENCE_ROWS = "#content table.result-set tr:has(td:nth-child(2) a)";
 
+// The licence number (third column) is left out: it identifies a person and
+// the roster does not need it.
 const LICENCE_COLUMNS = {
   classification: "td:nth-child(1)",
   name: "td:nth-child(2)",
@@ -428,34 +426,18 @@ const LICENCE_COLUMNS = {
   nationality: "td:nth-child(5)",
 };
 
-// Split from the request so the selectors above can be tested against a
-// saved page instead of whatever click-tt is serving today.
-const parseLicenceMembers = (html) =>
-  new Promise((res) => {
+// The federation's roster of licensed players for one club. A failed request
+// rejects; a page that loads without matching rows resolves with no players.
+function clubLicenceMembers({ id, html }) {
+  return new Promise((res, rej) => {
     const players = [];
-    osmosis
-      .parse(html)
+    sourceFor({
+      html,
+      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
+    })
       .find(LICENCE_ROWS)
       .set(LICENCE_COLUMNS)
-      .error(error("parse error in parseLicenceMembers"))
-      .data((row) => players.push(simplifyLinks(row)))
-      .done(() => res({ players }));
-  });
-
-// The federation's roster of licensed players for one club.
-function clubLicenceMembers(id) {
-  return new Promise((res) => {
-    const players = [];
-    osmosis
-      .get(
-        resolve(
-          host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubLicenceMembersPage?club=${id}`,
-        ),
-      )
-      .find(LICENCE_ROWS)
-      .set(LICENCE_COLUMNS)
-      .error(error("scraping error in /clubLicenceMembers, continuing anyway"))
+      .error(R.pipe(error("scraping error in /clubLicenceMembers"), rej))
       .data((row) => players.push(simplifyLinks(row)))
       .done(() => res({ players }));
   });
@@ -1003,7 +985,6 @@ module.exports = {
   clubTeams,
   parseClubTeams,
   clubLicenceMembers,
-  parseLicenceMembers,
   game,
   player,
   elo,

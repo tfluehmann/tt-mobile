@@ -96,7 +96,7 @@ app.get("/club-teams/:id", async ({ params }, res) => {
 
 app.get("/club-licences/:id", async ({ params }, res, next) => {
   try {
-    res.json(await scraper.clubLicenceMembers(params.id));
+    res.json(await scraper.clubLicenceMembers({ id: params.id }));
   } catch (e) {
     next(e);
   }
