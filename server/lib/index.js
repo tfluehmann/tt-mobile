@@ -62,12 +62,12 @@ const endpoints = [
 
 endpoints.forEach((path) => {
   app.get(`/${path}`, async (req, res, next) => {
-    const query = {
+    const query = scraper.endpointQuery({
       ...req.query,
       url:
         req.query.url &&
         join("/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/", req.query.url),
-    };
+    });
     try {
       query.format === "ics"
         ? scraper[path](query, res)
