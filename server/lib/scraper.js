@@ -14,7 +14,7 @@ function unique(arr) {
     (entry, index, self) =>
       self.findIndex((t) => {
         return t.data === entry.data && t.team === entry.team;
-      }) === index
+      }) === index,
   );
 }
 
@@ -135,19 +135,13 @@ function assoc({ url }) {
   });
 }
 
-// Where a scrape reads from. Production always passes a url; the tests pass
-// a saved page instead, so the selectors they exercise are the selectors
-// that ship rather than a second copy of them.
-//
-// click-tt requires a login for personal content from earlier seasons, so
-// the pages these tests used to fetch no longer carry the data they assert
-// on. See docs/analysis/failing-tests-rca.md.
+// Where a scrape reads from: saved markup when html is given, otherwise the
+// click-tt page at url. Both go through the same selector chain.
 const sourceFor = ({ url, html }) =>
   html ? osmosis.parse(html) : osmosis.get(resolve(host, url));
 
-// The only query fields a scraper may receive from a request. Scrapers take
-// saved markup so the tests can drive them offline, so forwarding the whole
-// query string would let any caller hand them markup of their own.
+// Keeps url and format from a request query and drops every other field,
+// including html, which the scrapers would parse instead of fetching.
 const endpointQuery = ({ url, format }) => ({ url, format });
 
 const findBreadcrumbs = (osmosis) =>
@@ -169,7 +163,7 @@ function league(query) {
         title: "#content-col1 h1",
         clubs: osmosis
           .find(
-            'h2:contains("Tabelle"):last ~ table.result-set:first tr:not(:first-child)'
+            'h2:contains("Tabelle"):last ~ table.result-set:first tr:not(:first-child)',
           )
           .set({
             promotion: "td:nth-child(1) img@title",
@@ -183,7 +177,7 @@ function league(query) {
           }),
         games: osmosis
           .find(
-            'h2:contains("Spielplan") ~ table.result-set:first tr:not(:first-child)'
+            'h2:contains("Spielplan") ~ table.result-set:first tr:not(:first-child)',
           )
           .set({
             date: "td:nth-child(2)",
@@ -254,14 +248,14 @@ function club(id) {
       .get(
         resolve(
           host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}`
-        )
+          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubInfoDisplay?club=${id}`,
+        ),
       )
       .find("#content")
       .set({
         lastMatches: osmosis
           .find(
-            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Rückschau')]) > 0]//tr"
+            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Rückschau')]) > 0]//tr",
           )
           .set({
             date: "td:nth-child(2)",
@@ -274,7 +268,7 @@ function club(id) {
           }),
         nextMatches: osmosis
           .find(
-            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Vorschau')]) > 0]//tr"
+            "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Vorschau')]) > 0]//tr",
           )
           .set({
             date: "td:nth-child(2)",
@@ -291,12 +285,12 @@ function club(id) {
             toArray(data.lastMatches)
               .filter((m) => m.time)
               .map(simplifyLinks)
-              .map(extractTime)
+              .map(extractTime),
           ),
           nextMatches: asChunks(
             toArray(data.nextMatches)
               .filter((m) => !m.result && m.time)
-              .map(extractTime)
+              .map(extractTime),
           ),
           // deprecated
           chunks: asChunks(arrayify(data.lastMatches).map(simplifyLinks)),
@@ -311,8 +305,8 @@ function clubTeams(id) {
       .get(
         resolve(
           host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`
-        )
+          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
+        ),
       )
       .find("#content")
       .set({
@@ -375,7 +369,7 @@ function team(query, expressRes) {
         osmosis.set({
           games: osmosis
             .find(
-              "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Spieltermine')]) > 0]//tr[position() != 1]"
+              "//table[@class='result-set'][count(preceding-sibling::*[1][self::h2][contains(.,'Spieltermine')]) > 0]//tr[position() != 1]",
             )
             .set({
               date: "td:nth-child(2)",
@@ -385,7 +379,7 @@ function team(query, expressRes) {
               result: "td:nth-child(10)",
               href: "td:nth-child(10) a@href",
             }),
-        })
+        }),
       )
       .error(error("scraping error in /team, continuing anyway"))
       .data((data) => {
@@ -402,7 +396,7 @@ function team(query, expressRes) {
               .map((game) => {
                 const start = moment(
                   `${game.date} ${game.time}`,
-                  "DD.MM.YYYY H:m"
+                  "DD.MM.YYYY H:m",
                 );
                 return {
                   start: start.toDate(),
@@ -410,7 +404,7 @@ function team(query, expressRes) {
                   summary: `${game.home} - ${game.guest} ${league}`,
                   description: game.isHome ? "Heimspiel" : "Auswärtsspiel",
                 };
-              })
+              }),
           );
 
           return cal.serve(expressRes);
@@ -459,7 +453,7 @@ const player1Lens = R.lensProp("player1");
 const matchesLens = R.lensProp("matches");
 const trimPlayers = R.over(
   matchesLens,
-  R.map(R.over(player1Lens, R.toUpper()))
+  R.map(R.over(player1Lens, R.toUpper())),
 );
 
 function game(query) {
@@ -545,12 +539,12 @@ function player(query) {
           }),
         balances: osmosis
           .find(
-            "table.result-set table.result-set tr:last-child > td:last-child"
+            "table.result-set table.result-set tr:last-child > td:last-child",
           )
           .set("balance"),
         singles: osmosis
           .find(
-            "#content-row1 > table.result-set:nth(2) tr:has(td:nth-child(3) a)"
+            "#content-row1 > table.result-set:nth(2) tr:has(td:nth-child(3) a)",
           )
           .set({
             opponent: "td:nth-child(3)",
@@ -560,7 +554,7 @@ function player(query) {
           }),
         doubles: osmosis
           .find(
-            "#content-row1 > table.result-set:nth(3) tr:has(td:nth-child(3) a)"
+            "#content-row1 > table.result-set:nth(3) tr:has(td:nth-child(3) a)",
           )
           .set({
             partner: "td:nth-child(3)",
@@ -598,7 +592,7 @@ function player(query) {
                 team: str.substr(0, str.indexOf(":")).trim(),
                 data: str.substr(str.indexOf(":") + 1).trim(),
               }))
-              .filter((e) => e.team.trim())
+              .filter((e) => e.team.trim()),
           ),
           singles: toArray(data.singles).map(simplifyLinks),
           doubles: toArray(data.doubles).map(simplifyObject("partnerHref")),
@@ -689,7 +683,7 @@ function me(query) {
           }),
         balances: osmosis
           .find(
-            "table.result-set table.result-set tr:last-child > td:last-child"
+            "table.result-set table.result-set tr:last-child > td:last-child",
           )
           .set("balance"),
       })
@@ -712,7 +706,7 @@ function me(query) {
               .map((str) => ({
                 team: str.substr(0, str.indexOf(":")).trim(),
                 data: str.substr(str.indexOf(":") + 1).trim(),
-              }))
+              })),
           ),
         });
       });
@@ -737,23 +731,21 @@ function _search(filters) {
         }),
       })
       .error(R.pipe(error("search"), rej))
-      .data((data) =>
-        res(arrayify(data.name).filter(Boolean).map(simplifyLinks))
-      );
+      .data((data) => res(arrayify(data.name).filter(Boolean).map(simplifyLinks)));
   });
 }
 
 function termToNames(term) {
   if (term.includes(",")) {
-    const parts = term.split(",");
-    return { lastName: parts[0].trim(), firstName: parts[1].trim() };
+    const parts = term.split(",")
+    return { lastName: parts[0].trim(), firstName: parts[1].trim()}
   }
   if (term.includes(" ")) {
-    const [lastName, ...firstNames] = term.split(" ").reverse();
+    const [lastName, ...firstNames] = term.split(" ").reverse()
     return {
       lastName: lastName.trim(),
-      firstName: firstNames.join(" ").trim(),
-    };
+      firstName: firstNames.join(" ").trim()
+    }
   }
   return null;
 }
@@ -764,21 +756,21 @@ async function search(term) {
   if (parts) {
     const results = await _search({
       firstname: parts.firstName,
-      lastname: parts.lastName,
+      lastname: parts.lastName
     });
     if (!results.length) {
       // no results? try the other way around
       return await _search({
         firstname: parts.lastName,
-        lastname: parts.firstName,
+        lastname: parts.firstName
       });
     }
     return results;
   }
 
   const values = await Promise.all([
-    _search({ lastname: term }),
-    _search({ firstname: term }),
+    _search({lastname: term}),
+    _search({firstname: term}),
   ]);
 
   return [...values?.[0], ...values?.[1]];
@@ -794,14 +786,14 @@ function regionSchedule({ championship, date }) {
       .post(
         resolve(
           host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/regionMeetingFilter`
+          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/regionMeetingFilter`,
         ),
         {
           championship,
           dayOfYear,
           month,
           filterHomeGuestBackup: false,
-        }
+        },
       )
       .set({
         games: osmosis.find("table.result-set > tr:not(:first-child)").set({
@@ -850,8 +842,8 @@ function regionSchedule({ championship, date }) {
 }
 
 module.exports = {
-  arrayify,
   endpointQuery,
+  arrayify,
   assocHistory,
   assoc,
   league,
