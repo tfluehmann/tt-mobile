@@ -380,9 +380,9 @@ function club({ id, html }) {
   });
 }
 
-// The row set is shared with the live request as well as the columns. The
-// columns break loudly when upstream moves them; a row selector breaks
-// silently by matching nothing, so it is the half that has to be shared.
+// A team row is a row whose second cell holds a link. The heading rows and the
+// rows that split associations have no link there, so they are skipped. If
+// this matches nothing the team list is empty and no error is raised.
 const TEAM_ROWS = "#content-row1 table.result-set tr:has(td:nth-child(2) a)";
 
 const TEAM_COLUMNS = {
@@ -394,10 +394,14 @@ const TEAM_COLUMNS = {
   points: "td:nth-child(5)",
 };
 
-// Split from the request so the columns above can be tested against a saved
-// page rather than whatever click-tt is serving today.
+// Reads the team rows out of club-teams HTML. Resolves with { teams: [] } when
+// the HTML is empty or no row matches.
 const parseClubTeams = (html) =>
   new Promise((res) => {
+    if (!html) {
+      res({ teams: [] });
+      return;
+    }
     const teams = [];
     osmosis
       .parse(html)
@@ -420,12 +424,10 @@ function clubTeams(id) {
       .find("#content")
       .set({
         title: "#content-row1 h1",
-        teams: osmosis
-          .find(TEAM_ROWS)
-          .set(TEAM_COLUMNS),
+        teamsHtml: "#content:html",
       })
       .error(error("scraping error in /clubTeams, continuing anyway"))
-      .data((data) => {
+      .data(async (data) => {
         const name = splitTitle(data.title)[0];
         models.Club.forge({ id })
           .save({ name })
@@ -433,10 +435,8 @@ function clubTeams(id) {
             models.Club.forge().save({ id, name });
           });
 
-        res({
-          name,
-          teams: toArray(data.teams).map(simplifyLinks),
-        });
+        const { teams } = await parseClubTeams(data.teamsHtml);
+        res({ name, teams });
       });
   });
 }

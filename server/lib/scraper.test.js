@@ -273,9 +273,14 @@ test("parseClubTeams keeps the captain", async (t) => {
   // Pins which column each field is read from, against a saved page. That
   // catches an edit to TEAM_COLUMNS here; it cannot catch click-tt moving
   // the column, because the fixture does not move with it.
-  t.ok(teams.length > 0);
-  t.equal(teams[0].captain, "Muster, Anna");
-  t.equal(teams[0].name, "Herren");
-  t.ok(teams[0].league.startsWith("Herren"), "league, not the rank column");
+  t.equal(teams.length, 1, "heading and split rows are not teams");
+  t.deepEqual(teams[0], {
+    name: "Herren",
+    league: "Herren Nationalliga B Gruppe 2",
+    href: "/groupPage?championship=STT+26%2F27&group=219284",
+    captain: "Muster, Anna",
+    rank: "8",
+    points: "0:4",
+  });
   t.end();
 });
