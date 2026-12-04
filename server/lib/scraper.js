@@ -380,42 +380,62 @@ function club({ id, html }) {
   });
 }
 
-function clubTeams(id) {
-  return new Promise((res, rej) => {
+// A team row is a row whose second cell holds a link. The heading rows and the
+// rows that split associations have no link there, so they are skipped. If
+// this matches nothing the team list is empty and no error is raised.
+const TEAM_ROWS = "#content-row1 table.result-set tr:has(td:nth-child(2) a)";
+
+const TEAM_COLUMNS = {
+  name: "td:nth-child(1)",
+  league: "td:nth-child(2)",
+  href: "td:nth-child(2) a@href",
+  captain: "td:nth-child(3)",
+  rank: "td:nth-child(4)",
+  points: "td:nth-child(5)",
+};
+
+// Reads the team rows out of club-teams HTML. Resolves with { teams: [] } when
+// the HTML is empty or no row matches.
+const parseClubTeams = (html) =>
+  new Promise((res) => {
+    if (!html || !html.trim()) {
+      res({ teams: [] });
+      return;
+    }
+    const teams = [];
     osmosis
-      .get(
-        resolve(
-          host,
-          `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
-        ),
-      )
-      .find("#content")
+      .parse(html)
+      .find(TEAM_ROWS)
+      .set(TEAM_COLUMNS)
+      .error(error("parse error in parseClubTeams"))
+      .data((row) => teams.push(simplifyLinks(row)))
+      .done(() => res({ teams }));
+  });
+
+function clubTeams({ id, html }) {
+  return new Promise((res, rej) => {
+    sourceFor({
+      html,
+      url: `/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/clubTeams?club=${id}`,
+    })
       .set({
         title: "#content-row1 h1",
-        teams: osmosis
-          .find("#content-row1 table.result-set tr:has(td:nth-child(2) a)")
-          .set({
-            name: "td:nth-child(1)",
-            league: "td:nth-child(2)",
-            href: "td:nth-child(2) a@href",
-            captain: "td:nth-child(3)",
-            rank: "td:nth-child(4)",
-            points: "td:nth-child(5)",
-          }),
+        teamsHtml: "#content:html",
       })
       .error(error("scraping error in /clubTeams, continuing anyway"))
-      .data((data) => {
+      .data(async (data) => {
         const name = splitTitle(data.title)[0];
-        models.Club.forge({ id })
-          .save({ name })
-          .catch(() => {
-            models.Club.forge().save({ id, name });
-          });
+        // Saved markup is not a live page, so it is not written to the database.
+        if (!html) {
+          models.Club.forge({ id })
+            .save({ name })
+            .catch(() => {
+              models.Club.forge().save({ id, name });
+            });
+        }
 
-        res({
-          name,
-          teams: toArray(data.teams).map(simplifyLinks),
-        });
+        const { teams } = await parseClubTeams(data.teamsHtml);
+        res({ name, teams });
       });
   });
 }
@@ -932,6 +952,7 @@ module.exports = {
   team,
   club,
   clubTeams,
+  parseClubTeams,
   game,
   player,
   elo,

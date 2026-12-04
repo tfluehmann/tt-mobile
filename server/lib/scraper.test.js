@@ -262,3 +262,42 @@ test("club reads the profile out of the page it fetches", async (t) => {
   t.ok(data.nextMatches.length > 0, "Vorschau still parses");
   t.end();
 });
+
+test("parseClubTeams resolves empty for empty or blank html", async (t) => {
+  t.deepEqual(await scraper.parseClubTeams(""), { teams: [] });
+  t.deepEqual(await scraper.parseClubTeams("  "), { teams: [] });
+  t.end();
+});
+
+test("clubTeams selects the team table out of the page", async (t) => {
+  const { html } = fixture("club-teams.html");
+  const data = await scraper.clubTeams({
+    id: "1",
+    html: `<div id="content">${html}</div>`,
+  });
+  t.equal(data.teams.length, 1);
+  t.equal(data.teams[0].captain, "Muster, Anna");
+  t.end();
+});
+
+test("parseClubTeams keeps the captain", async (t) => {
+  const html = fs.readFileSync(
+    path.join(__dirname, "fixtures", "club-teams.html"),
+    "utf8",
+  );
+  const { teams } = await scraper.parseClubTeams(html);
+
+  // Pins which column each field is read from, against a saved page. That
+  // catches an edit to TEAM_COLUMNS here; it cannot catch click-tt moving
+  // the column, because the fixture does not move with it.
+  t.equal(teams.length, 1, "heading and split rows are not teams");
+  t.deepEqual(teams[0], {
+    name: "Herren",
+    league: "Herren Nationalliga B Gruppe 2",
+    href: "/groupPage?championship=STT+26%2F27&group=219284",
+    captain: "Muster, Anna",
+    rank: "8",
+    points: "0:4",
+  });
+  t.end();
+});
