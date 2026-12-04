@@ -103,6 +103,10 @@ app.get("/club-licences/:id", async ({ params }, res, next) => {
 });
 
 app.get("/group-ranking", async ({ query }, res, next) => {
+  if (typeof query.url !== "string") {
+    res.status(400).json({ error: "url is required" });
+    return;
+  }
   try {
     res.json(
       await scraper.groupRanking({
@@ -112,6 +116,10 @@ app.get("/group-ranking", async ({ query }, res, next) => {
       })
     );
   } catch (e) {
+    if (e.status === 400) {
+      res.status(400).json({ error: e.message });
+      return;
+    }
     next(e);
   }
 });

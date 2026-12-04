@@ -394,12 +394,8 @@ const TEAM_COLUMNS = {
   points: "td:nth-child(5)",
 };
 
-// The licence number is in this table upstream and is deliberately not
-// listed here: it identifies a person and adds nothing to browsing a roster.
-// The row set and the columns are both used for the live request and for
-// saved pages. The columns break loudly when upstream moves them — a wrong value
-// fails a test. The row selector breaks silently: it simply matches nothing,
-// so it is the half that has to be shared, not the half that looks fragile.
+// Header rows have no link in the name column, so they are skipped. If this
+// matches nothing the player list is empty and no error is raised.
 const LICENCE_ROWS = "#content table.result-set tr:has(td:nth-child(2) a)";
 
 // The licence number (third column) is left out: it identifies a person and
@@ -482,21 +478,20 @@ const groupPortraitUrl = (url, ratingType, displayTyp) => {
   );
 };
 
-// The row set is shared with the live request below. The columns break
-// loudly when upstream moves them; a row selector breaks silently by
-// matching nothing, so it is the half that has to be shared.
+// Every row of the result table, headings included; isPlayerRow keeps the
+// players. If it matches nothing the ranking is empty.
 const RANKING_ROWS = "#content table.result-set tr";
 
 // Both tables put their headings in ordinary rows, so a player has to be
 // told apart by content. A balance is the marker: every player has one and
-// no heading does. Rank cannot serve — see carryRank.
+// no heading does. Rank is blank on tied rows, so it cannot mark a player row.
 const isPlayerRow = (row) => /^\d+:\d+$/.test((row.balance ?? "").trim());
 
 // Upstream numbers only the first row of an equal-ranked block and leaves
 // the rest blank, so a tied player arrives with no rank of their own. The
 // blank is a non-breaking space, which trim() removes, so it cannot be
 // distinguished from a missing cell — the last rank seen is carried down
-// instead. Ties are ordinary in these tables, not an edge case.
+// instead.
 const carryRank = () => {
   let current = "";
   return (row) => {
@@ -506,23 +501,38 @@ const carryRank = () => {
   };
 };
 
-const collectPlayers = (chain) =>
-  new Promise((res) => {
+// An error for input the caller got wrong, as opposed to a scrape that failed.
+const badRequest = (message) =>
+  Object.assign(new Error(message), { status: 400 });
+
+const collectPlayers = (chain, pageLoaded) =>
+  new Promise((res, rej) => {
     const rows = [];
     chain
       .data((row) => {
         if (isPlayerRow(row)) rows.push(simplifyLinks(row));
       })
+      .error((e) => {
+        error("scraping error in /groupRanking")(e);
+        // An empty .find() reports through this handler too; only a page
+        // that never loaded is a failure.
+        if (!pageLoaded()) rej(e);
+      })
       .done(() => res(rows.map(carryRank())));
   });
 
-// Split from the request so the offsets above can be tested against saved
-// pages rather than whatever click-tt is serving today.
+// The players of one league ranking. With html, that markup is parsed
+// instead of fetching; otherwise url is a league URL carrying championship
+// and group, and type ("singles" or "doubles") and displayTyp ("vorrunde",
+// "rueckrunde" or "gesamt") choose the table. Resolves with
+// { type, displayTyp, players }, where players is empty for a page without
+// ranking rows. Rejects with an error whose status is 400 for an unknown
+// type or round or a url without championship and group, and rejects for a
+// request answered with status 400 or above.
 function groupRanking({ url, html, type = "singles", displayTyp = "gesamt" }) {
-  const ranking = RANKING_TYPES[type];
-  if (!ranking) {
+  if (!Object.hasOwn(RANKING_TYPES, type)) {
     return Promise.reject(
-      new Error(
+      badRequest(
         `unknown ranking type "${type}", expected one of ${Object.keys(
           RANKING_TYPES
         )}`
@@ -531,20 +541,34 @@ function groupRanking({ url, html, type = "singles", displayTyp = "gesamt" }) {
   }
   if (!ROUNDS.includes(displayTyp)) {
     return Promise.reject(
-      new Error(`unknown round "${displayTyp}", expected one of ${ROUNDS}`)
+      badRequest(`unknown round "${displayTyp}", expected one of ${ROUNDS}`)
     );
   }
+  const ranking = RANKING_TYPES[type];
 
+  let portraitUrl;
+  if (!html) {
+    const { query } = parse(url, true);
+    if (!query.championship || !query.group) {
+      return Promise.reject(
+        badRequest("league url needs a championship and a group")
+      );
+    }
+    portraitUrl = groupPortraitUrl(url, ranking.ratingType, displayTyp);
+  }
+
+  let pageLoaded = false;
   return collectPlayers(
-    sourceFor({
-      html,
-      url: html
-        ? undefined
-        : groupPortraitUrl(url, ranking.ratingType, displayTyp),
-    })
+    sourceFor({ html, url: portraitUrl })
+      .then((context, data, next) => {
+        // No response object when the markup comes from osmosis.parse(html).
+        const response = context.doc().response;
+        pageLoaded = !response || response.statusCode < 400;
+        next(context, data);
+      })
       .find(RANKING_ROWS)
-      .set(rankingColumns(ranking))
-      .error(error("scraping error in /groupRanking, continuing anyway"))
+      .set(rankingColumns(ranking)),
+    () => pageLoaded
   ).then((players) => ({ type, displayTyp, players }));
 }
 

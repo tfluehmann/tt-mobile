@@ -13,6 +13,16 @@ const fixture = (name) => ({
 });
 
 // helpers
+async function rejection(t, promise) {
+  try {
+    await promise;
+  } catch (e) {
+    t.pass(`rejected: ${e.message}`);
+    return;
+  }
+  t.fail("expected a rejection");
+}
+
 function isClass(str) {
   return str.match(/^[A-Z][1-2][0-9]$/) || str.match(/^[A-Z][1-9]$/);
 }
@@ -332,8 +342,8 @@ test("clubLicenceMembers leaves the licence number out", async (t) => {
 });
 
 test("groupPortraitUrl carries the championship and group over", (t) => {
-  // Express hands us the url already decoded, so "26/27" arrives with a
-  // real slash and has to be re-encoded.
+  // The championship is read as decoded text and has to be encoded again
+  // for the new URL.
   const url =
     "/cgi-bin/WebObjects/nuLigaTTCH.woa/wa/groupPage?championship=NWTTV 26/27&group=219333";
   const built = scraper.groupPortraitUrl(url, "topRatingTotal", "gesamt");
@@ -368,10 +378,47 @@ test("groupRanking reads the doubles table, which has one column fewer", async (
     type: "doubles",
   });
 
-  t.ok(players.length > 0);
+  t.equal(players.length, 3);
+  t.deepEqual(
+    players.map((p) => p.rank),
+    ["1", "2", "2"],
+    "a blank rank takes the rank above it, a new rank replaces it"
+  );
   t.equal(players[0].rank, "1");
   t.match(players[0].balance, /^\d+:\d+$/, "balance looks like a W:L score");
   t.match(players[0].diff, /^[+-]?\d+$/, "diff looks like a signed number");
+  t.end();
+});
+
+test("groupRanking rejects an unknown type or round", async (t) => {
+  const { html } = fixture("group-ranking-singles.html");
+
+  await rejection(t, scraper.groupRanking({ html, type: "mixed" }));
+  await rejection(t, scraper.groupRanking({ html, type: "toString" }));
+  await rejection(t, scraper.groupRanking({ html, displayTyp: "herbst" }));
+  t.end();
+});
+
+test("groupRanking rejects a url without championship and group", async (t) => {
+  await rejection(t, scraper.groupRanking({ url: "/groupPage" }));
+  t.end();
+});
+
+test("groupRanking resolves with no players for a page without rows", async (t) => {
+  const html =
+    "<html><body><div id='content'><table class='result-set'><tr><th>Name</th></tr></table></div></body></html>";
+  const result = await scraper.groupRanking({ html });
+
+  t.deepEqual(result, { type: "singles", displayTyp: "gesamt", players: [] });
+  t.end();
+});
+
+test("clubTeams resolves with no teams for a page without rows", async (t) => {
+  const html =
+    "<html><body><div id='content'><div id='content-row1'><h1>Club</h1><table class='result-set'><tr><th>Name</th></tr></table></div></div></body></html>";
+  const { teams } = await scraper.clubTeams({ html });
+
+  t.deepEqual(teams, []);
   t.end();
 });
 
